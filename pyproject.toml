@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "power-distribution-ontology"
+version = "0.1.0"
+description = "配电网本体模型构建与知识推理系统（OWL 2 + 混合推理引擎）"
+requires-python = ">=3.11"
+dependencies = [
+    "rdflib>=7.0.0",
+    "owlrl>=6.0.2",
+    "pydantic>=2.0.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["backend*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

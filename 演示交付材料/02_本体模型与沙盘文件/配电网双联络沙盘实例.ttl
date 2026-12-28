@@ -1,0 +1,356 @@
+@prefix pd:   <http://example.org/power-distribution#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+# ==============================================================================
+# 配电网双联络微缩沙盘 ABox (2 变电站 + 3 馈线 X/Y/Z + 2 联络开关 L1/L2)
+# ------------------------------------------------------------------------------
+# 严格约束：
+#   1. 仅存储静态拓扑、配变负荷 (pd:currentLoadKW) 与开关初始态；
+#      绝不在 Feeder 上重复存储负荷，也不预填 isEnergized / downstreamOf 等动态推导属性。
+#   2. physicallyConnectedTo 仅单向声明一次，反向连接交由 OWL-RL 对称属性公理自动补全。
+#   3. 检修工单严格区分：
+#      - WO_2026_01 (Planned, 计划检修 Line_X2): 当前态不闭锁，仅用于 Q4 预评估；
+#      - WO_2026_02 (Active,  正在检修 L2):      当前态闭锁，影响 Q2/Q3 转供校核。
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 一、变电站与母线 (电源根节点)
+# ------------------------------------------------------------------------------
+pd:Sub_East a pd:Substation ;
+    pd:equipmentId "Sub_East" ;
+    rdfs:label "城东 110kV 变电站"@zh ;
+    pd:voltageLevelKV "10.0"^^xsd:decimal ;
+    pd:hasBusbar pd:Bus_East ;
+    pd:hasFeeder pd:Feeder_X .
+
+pd:Bus_East a pd:Busbar ;
+    pd:equipmentId "Bus_East" ;
+    rdfs:label "城东变 10kV I段母线"@zh ;
+    pd:voltageLevelKV "10.0"^^xsd:decimal ;
+    pd:isPowerSource true .
+
+pd:Sub_West a pd:Substation ;
+    pd:equipmentId "Sub_West" ;
+    rdfs:label "城西 110kV 变电站"@zh ;
+    pd:voltageLevelKV "10.0"^^xsd:decimal ;
+    pd:hasBusbar pd:Bus_West ;
+    pd:hasFeeder pd:Feeder_Y , pd:Feeder_Z .
+
+pd:Bus_West a pd:Busbar ;
+    pd:equipmentId "Bus_West" ;
+    rdfs:label "城西变 10kV I段母线"@zh ;
+    pd:voltageLevelKV "10.0"^^xsd:decimal ;
+    pd:isPowerSource true .
+
+# ------------------------------------------------------------------------------
+# 二、馈线 X (城东变，额定 3500 kW；动态聚合基线负荷 = 1000+1400+1200 = 3600 kW -> 102.9% 过载)
+# 拓扑链：Bus_East -- CB_X -- Line_X1(Trans_A) -- S1 -- Line_X2(Trans_B) -- S2 -- Line_X3(Trans_C)
+# ------------------------------------------------------------------------------
+pd:Feeder_X a pd:Feeder ;
+    pd:equipmentId "Feeder_X" ;
+    rdfs:label "10kV 城东 X 线"@zh ;
+    pd:voltageLevelKV "10.0"^^xsd:decimal ;
+    pd:ratedCapacityKW "3500.0"^^xsd:decimal .
+
+pd:CB_X a pd:CircuitBreaker ;
+    pd:equipmentId "CB_X" ;
+    rdfs:label "馈线 X 出线断路器 CB-X"@zh ;
+    pd:belongsToFeeder pd:Feeder_X ;
+    pd:normalClosed true ;
+    pd:isClosed true ;
+    pd:physicallyConnectedTo pd:Bus_East , pd:Line_X1 .
+
+pd:Line_X1 a pd:LineSegment ;
+    pd:equipmentId "Line_X1" ;
+    rdfs:label "馈线 X 首段 (Line-X1)"@zh ;
+    pd:belongsToFeeder pd:Feeder_X ;
+    pd:physicallyConnectedTo pd:S1 , pd:Trans_A .
+
+pd:S1 a pd:SectionSwitch ;
+    pd:equipmentId "S1" ;
+    rdfs:label "馈线 X 分段开关 S1"@zh ;
+    pd:belongsToFeeder pd:Feeder_X ;
+    pd:normalClosed true ;
+    pd:isClosed true ;
+    pd:physicallyConnectedTo pd:Line_X2 .
+
+pd:Line_X2 a pd:LineSegment ;
+    pd:equipmentId "Line_X2" ;
+    rdfs:label "馈线 X 中段 (Line-X2)"@zh ;
+    pd:belongsToFeeder pd:Feeder_X ;
+    pd:physicallyConnectedTo pd:S2 , pd:Trans_B .
+
+pd:S2 a pd:SectionSwitch ;
+    pd:equipmentId "S2" ;
+    rdfs:label "馈线 X 分段开关 S2"@zh ;
+    pd:belongsToFeeder pd:Feeder_X ;
+    pd:normalClosed true ;
+    pd:isClosed true ;
+    pd:physicallyConnectedTo pd:Line_X3 .
+
+pd:Line_X3 a pd:LineSegment ;
+    pd:equipmentId "Line_X3" ;
+    rdfs:label "馈线 X 末段 (Line-X3)"@zh ;
+    pd:belongsToFeeder pd:Feeder_X ;
+    pd:physicallyConnectedTo pd:Trans_C .
+
+# 馈线 X 配变与用户
+pd:Trans_A a pd:DistributionTransformer ;
+    pd:equipmentId "Trans_A" ;
+    rdfs:label "配变 A (阳光小区台区)"@zh ;
+    pd:belongsToFeeder pd:Feeder_X ;
+    pd:ratedCapacityKW "1600.0"^^xsd:decimal ;
+    pd:currentLoadKW "1000.0"^^xsd:decimal ;
+    pd:servesCustomer pd:Cust_Res_A .
+
+pd:Cust_Res_A a pd:OrdinaryCustomer ;
+    pd:equipmentId "Cust_Res_A" ;
+    rdfs:label "城东阳光小区居民用户"@zh ;
+    pd:householdCount 400 ;
+    pd:priorityLevel 3 ;
+    pd:customerCategory "居民用电"@zh .
+
+pd:Trans_B a pd:DistributionTransformer ;
+    pd:equipmentId "Trans_B" ;
+    rdfs:label "配变 B (兴盛医院片区台区)"@zh ;
+    pd:belongsToFeeder pd:Feeder_X ;
+    pd:ratedCapacityKW "1250.0"^^xsd:decimal ;
+    pd:currentLoadKW "1400.0"^^xsd:decimal ;
+    pd:servesCustomer pd:Cust_Hospital_East , pd:Cust_Res_B .
+
+pd:Cust_Hospital_East a pd:ImportantCustomer ;
+    pd:equipmentId "Cust_Hospital_East" ;
+    rdfs:label "城东人民医院"@zh ;
+    pd:householdCount 1 ;
+    pd:priorityLevel 1 ;
+    pd:customerCategory "一级保电-医疗机构"@zh .
+
+pd:Cust_Res_B a pd:OrdinaryCustomer ;
+    pd:equipmentId "Cust_Res_B" ;
+    rdfs:label "城东兴盛社区居民用户"@zh ;
+    pd:householdCount 499 ;
+    pd:priorityLevel 3 ;
+    pd:customerCategory "居民用电"@zh .
+
+pd:Trans_C a pd:DistributionTransformer ;
+    pd:equipmentId "Trans_C" ;
+    rdfs:label "配变 C (锦绣家园台区)"@zh ;
+    pd:belongsToFeeder pd:Feeder_X ;
+    pd:ratedCapacityKW "1600.0"^^xsd:decimal ;
+    pd:currentLoadKW "1200.0"^^xsd:decimal ;
+    pd:servesCustomer pd:Cust_Res_C .
+
+pd:Cust_Res_C a pd:OrdinaryCustomer ;
+    pd:equipmentId "Cust_Res_C" ;
+    rdfs:label "城东锦绣家园居民用户"@zh ;
+    pd:householdCount 700 ;
+    pd:priorityLevel 3 ;
+    pd:customerCategory "居民用电"@zh .
+
+# ------------------------------------------------------------------------------
+# 三、馈线 Y (城西变，额定 5000 kW；动态聚合基线负荷 = 700+800 = 1500 kW -> 30.0% 正常)
+# 拓扑链：Bus_West -- CB_Y -- Line_Y1(Trans_D) -- S_Y1 -- Line_Y2(Trans_E)
+# ------------------------------------------------------------------------------
+pd:Feeder_Y a pd:Feeder ;
+    pd:equipmentId "Feeder_Y" ;
+    rdfs:label "10kV 城西 Y 线"@zh ;
+    pd:voltageLevelKV "10.0"^^xsd:decimal ;
+    pd:ratedCapacityKW "5000.0"^^xsd:decimal .
+
+pd:CB_Y a pd:CircuitBreaker ;
+    pd:equipmentId "CB_Y" ;
+    rdfs:label "馈线 Y 出线断路器 CB-Y"@zh ;
+    pd:belongsToFeeder pd:Feeder_Y ;
+    pd:normalClosed true ;
+    pd:isClosed true ;
+    pd:physicallyConnectedTo pd:Bus_West , pd:Line_Y1 .
+
+pd:Line_Y1 a pd:LineSegment ;
+    pd:equipmentId "Line_Y1" ;
+    rdfs:label "馈线 Y 首段 (Line-Y1)"@zh ;
+    pd:belongsToFeeder pd:Feeder_Y ;
+    pd:physicallyConnectedTo pd:S_Y1 , pd:Trans_D .
+
+pd:S_Y1 a pd:SectionSwitch ;
+    pd:equipmentId "S_Y1" ;
+    rdfs:label "馈线 Y 分段开关 S-Y1"@zh ;
+    pd:belongsToFeeder pd:Feeder_Y ;
+    pd:normalClosed true ;
+    pd:isClosed true ;
+    pd:physicallyConnectedTo pd:Line_Y2 .
+
+pd:Line_Y2 a pd:LineSegment ;
+    pd:equipmentId "Line_Y2" ;
+    rdfs:label "馈线 Y 末段 (Line-Y2)"@zh ;
+    pd:belongsToFeeder pd:Feeder_Y ;
+    pd:physicallyConnectedTo pd:Trans_E .
+
+pd:Trans_D a pd:DistributionTransformer ;
+    pd:equipmentId "Trans_D" ;
+    rdfs:label "配变 D (清风苑台区)"@zh ;
+    pd:belongsToFeeder pd:Feeder_Y ;
+    pd:ratedCapacityKW "1250.0"^^xsd:decimal ;
+    pd:currentLoadKW "700.0"^^xsd:decimal ;
+    pd:servesCustomer pd:Cust_Res_D .
+
+pd:Cust_Res_D a pd:OrdinaryCustomer ;
+    pd:equipmentId "Cust_Res_D" ;
+    rdfs:label "城西清风苑居民用户"@zh ;
+    pd:householdCount 300 ;
+    pd:priorityLevel 3 ;
+    pd:customerCategory "居民用电"@zh .
+
+pd:Trans_E a pd:DistributionTransformer ;
+    pd:equipmentId "Trans_E" ;
+    rdfs:label "配变 E (文苑社区台区)"@zh ;
+    pd:belongsToFeeder pd:Feeder_Y ;
+    pd:ratedCapacityKW "1250.0"^^xsd:decimal ;
+    pd:currentLoadKW "800.0"^^xsd:decimal ;
+    pd:servesCustomer pd:Cust_Res_E .
+
+pd:Cust_Res_E a pd:OrdinaryCustomer ;
+    pd:equipmentId "Cust_Res_E" ;
+    rdfs:label "城西文苑社区居民用户"@zh ;
+    pd:householdCount 350 ;
+    pd:priorityLevel 3 ;
+    pd:customerCategory "居民用电"@zh .
+
+# ------------------------------------------------------------------------------
+# 四、馈线 Z (城西变，额定 3500 kW；动态聚合基线负荷 = 1500+1400 = 2900 kW -> 82.9% 重载)
+# 拓扑链：Bus_West -- CB_Z -- Line_Z1(Trans_F) -- S_Z1 -- Line_Z2(Trans_G)
+# ------------------------------------------------------------------------------
+pd:Feeder_Z a pd:Feeder ;
+    pd:equipmentId "Feeder_Z" ;
+    rdfs:label "10kV 城西 Z 线"@zh ;
+    pd:voltageLevelKV "10.0"^^xsd:decimal ;
+    pd:ratedCapacityKW "3500.0"^^xsd:decimal .
+
+pd:CB_Z a pd:CircuitBreaker ;
+    pd:equipmentId "CB_Z" ;
+    rdfs:label "馈线 Z 出线断路器 CB-Z"@zh ;
+    pd:belongsToFeeder pd:Feeder_Z ;
+    pd:normalClosed true ;
+    pd:isClosed true ;
+    pd:physicallyConnectedTo pd:Bus_West , pd:Line_Z1 .
+
+pd:Line_Z1 a pd:LineSegment ;
+    pd:equipmentId "Line_Z1" ;
+    rdfs:label "馈线 Z 首段 (Line-Z1)"@zh ;
+    pd:belongsToFeeder pd:Feeder_Z ;
+    pd:physicallyConnectedTo pd:S_Z1 , pd:Trans_F .
+
+pd:S_Z1 a pd:SectionSwitch ;
+    pd:equipmentId "S_Z1" ;
+    rdfs:label "馈线 Z 分段开关 S-Z1"@zh ;
+    pd:belongsToFeeder pd:Feeder_Z ;
+    pd:normalClosed true ;
+    pd:isClosed true ;
+    pd:physicallyConnectedTo pd:Line_Z2 .
+
+pd:Line_Z2 a pd:LineSegment ;
+    pd:equipmentId "Line_Z2" ;
+    rdfs:label "馈线 Z 末段 (Line-Z2)"@zh ;
+    pd:belongsToFeeder pd:Feeder_Z ;
+    pd:physicallyConnectedTo pd:Trans_G .
+
+pd:Trans_F a pd:DistributionTransformer ;
+    pd:equipmentId "Trans_F" ;
+    rdfs:label "配变 F (工业园北区台区)"@zh ;
+    pd:belongsToFeeder pd:Feeder_Z ;
+    pd:ratedCapacityKW "2000.0"^^xsd:decimal ;
+    pd:currentLoadKW "1500.0"^^xsd:decimal ;
+    pd:servesCustomer pd:Cust_Ind_F .
+
+pd:Cust_Ind_F a pd:OrdinaryCustomer ;
+    pd:equipmentId "Cust_Ind_F" ;
+    rdfs:label "城西工业园北区企业用户"@zh ;
+    pd:householdCount 600 ;
+    pd:priorityLevel 3 ;
+    pd:customerCategory "一般工商业"@zh .
+
+pd:Trans_G a pd:DistributionTransformer ;
+    pd:equipmentId "Trans_G" ;
+    rdfs:label "配变 G (科技园南区台区)"@zh ;
+    pd:belongsToFeeder pd:Feeder_Z ;
+    pd:ratedCapacityKW "2000.0"^^xsd:decimal ;
+    pd:currentLoadKW "1400.0"^^xsd:decimal ;
+    pd:servesCustomer pd:Cust_Ind_G .
+
+pd:Cust_Ind_G a pd:OrdinaryCustomer ;
+    pd:equipmentId "Cust_Ind_G" ;
+    rdfs:label "城西科技园南区企业用户"@zh ;
+    pd:householdCount 550 ;
+    pd:priorityLevel 3 ;
+    pd:customerCategory "一般工商业"@zh .
+
+# ------------------------------------------------------------------------------
+# 五、联络开关 (L1: X-Y 正常备用；L2: X-Z 当前处于 Active 检修闭锁)
+# ------------------------------------------------------------------------------
+pd:L1 a pd:TieSwitch ;
+    pd:equipmentId "L1" ;
+    rdfs:label "联络开关 L1 (X线-Y线)"@zh ;
+    pd:normalClosed false ;
+    pd:isClosed false ;
+    pd:connectsFeeder pd:Feeder_X , pd:Feeder_Y ;
+    pd:physicallyConnectedTo pd:Line_X3 , pd:Line_Y2 .
+
+pd:L2 a pd:TieSwitch ;
+    pd:equipmentId "L2" ;
+    rdfs:label "联络开关 L2 (X线-Z线)"@zh ;
+    pd:normalClosed false ;
+    pd:isClosed false ;
+    pd:connectsFeeder pd:Feeder_X , pd:Feeder_Z ;
+    pd:physicallyConnectedTo pd:Line_X2 , pd:Line_Z2 .
+
+# ------------------------------------------------------------------------------
+# 六、二次继电保护装置 (ProtectionDevice，不参与一次导电拓扑)
+# ------------------------------------------------------------------------------
+pd:Prot_CB_X a pd:ProtectionDevice ;
+    pd:equipmentId "Prot_CB_X" ;
+    rdfs:label "CB-X 过流/速断保护"@zh ;
+    pd:protects pd:CB_X ;
+    pd:protectionTripped false .
+
+pd:Prot_S1 a pd:ProtectionDevice ;
+    pd:equipmentId "Prot_S1" ;
+    rdfs:label "S1 分段过流保护"@zh ;
+    pd:protects pd:S1 ;
+    pd:protectionTripped false .
+
+pd:Prot_S2 a pd:ProtectionDevice ;
+    pd:equipmentId "Prot_S2" ;
+    rdfs:label "S2 分段过流保护"@zh ;
+    pd:protects pd:S2 ;
+    pd:protectionTripped false .
+
+pd:Prot_CB_Y a pd:ProtectionDevice ;
+    pd:equipmentId "Prot_CB_Y" ;
+    rdfs:label "CB-Y 过流/速断保护"@zh ;
+    pd:protects pd:CB_Y ;
+    pd:protectionTripped false .
+
+pd:Prot_CB_Z a pd:ProtectionDevice ;
+    pd:equipmentId "Prot_CB_Z" ;
+    rdfs:label "CB-Z 过流/速断保护"@zh ;
+    pd:protects pd:CB_Z ;
+    pd:protectionTripped false .
+
+# ------------------------------------------------------------------------------
+# 七、检修工单 (严格区分 Planned 与 Active)
+# ------------------------------------------------------------------------------
+pd:WO_2026_01 a pd:MaintenanceOrder ;
+    pd:equipmentId "WO-2026-01" ;
+    rdfs:label "计划检修工单 WO-2026-01 (Line-X2 绝缘子更换)"@zh ;
+    pd:orderStatus "Planned" ;
+    pd:scheduledWindow "2026-12-22 08:00-12:00" ;
+    pd:workDescription "计划停电检修馈线 X 中段 (Line_X2)，需拉开两侧分段开关 S1、S2 形成隔离区"@zh ;
+    pd:affectsEquipment pd:Line_X2 .
+
+pd:WO_2026_02 a pd:MaintenanceOrder ;
+    pd:equipmentId "WO-2026-02" ;
+    rdfs:label "执行中检修工单 WO-2026-02 (L2 机构消缺)"@zh ;
+    pd:orderStatus "Active" ;
+    pd:scheduledWindow "2026-12-21 09:00-15:00" ;
+    pd:workDescription "联络开关 L2 正在进行操动机构消缺检修，当前处于检修闭锁不可操作状态"@zh ;
+    pd:affectsEquipment pd:L2 .

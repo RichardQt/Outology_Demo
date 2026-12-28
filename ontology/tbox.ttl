@@ -1,0 +1,450 @@
+@prefix pd:   <http://example.org/power-distribution#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+# ==============================================================================
+# 配电网领域本体 TBox (OWL 2 Turtle)
+# ------------------------------------------------------------------------------
+# 设计原则：
+#   1. 轻量对齐 IEC 61970-301 / IEC 61968 CIM，裁剪 Terminal 与 ConnectivityNode，
+#      采用物理连接 (physicallyConnectedTo) 与动态供电树 (energizes/downstreamOf) 双层解耦。
+#   2. 严格遵循单一事实源 (Single Source of Truth)：
+#      - 负荷 (pd:currentLoadKW) 仅存储在末端负荷载体 DistributionTransformer 上；
+#      - Feeder 的运行负荷 (pd:derivedLoadKW)、负载率 (pd:derivedLoadRate)、
+#        带电状态 (pd:isEnergized)、动态上下游 (pd:downstreamOf) 均在推理期动态物化。
+#   3. 工程策略阈值假设（可在推理引擎配置中覆盖，非普适物理常数）：
+#      - 重载预警阈值 HEAVY_LOAD_THRESHOLD = 0.80 (80%)
+#      - 过载判定阈值 OVERLOAD_THRESHOLD = 1.00 (100%)
+#      - 负荷转供安全裕度上限 TRANSFER_SAFETY_LIMIT = 0.90 (预留 10% N-1 裕度，工程假设)
+# ==============================================================================
+
+<http://example.org/power-distribution> a owl:Ontology ;
+    rdfs:label "配电网领域本体模型 (TBox)"@zh ,
+               "Power Distribution Grid Domain Ontology (TBox)"@en ;
+    owl:versionInfo "1.0.0" ;
+    rdfs:comment "面向 10kV 配网调度、故障传播分析、过载判定与负荷转供决策的 OWL 2 本体模型（含 21 个核心类及 9 条混合推理规则声明）。"@zh ;
+    pd:ruleSummary
+        "R1 [通电传导与动态供电树]: 从 isPowerSource=true 的正常母线出发，经由 isClosed=true 且无故障/无当前隔离的物理连通链路扩散带电态，写入 directDownstreamOf/energizes/currentlySuppliedBy，并由 OWL-RL 自动推导 downstreamOf/upstreamOf 传递闭包。"@zh ,
+        "R2 [故障/分闸失电传播]: 开关断开或设备存在 Fault 时阻断电源可达性；无法从任何有效电源到达的线路段与配变推导为 isEnergized=false，关联用户推导为 isAffectedByOutage=true 并聚合停电户数。"@zh ,
+        "R3 [动态负荷聚合与过载触发]: Feeder 的 derivedLoadKW 由当前由其供电的带电配变 currentLoadKW 实时求和；按假设阈值 80%<=r<=100% 判定 HeavyLoad，r>100% 判定 Overloaded，并区分馈线过载与单台配变低压侧本体过载。"@zh ,
+        "R4 [备用转供路径发现]: 当存在失电区段或馈线过载时，检索相邻常态断开联络开关 TieSwitch 及其对侧正常带电备用馈线，自动排除故障/检修隔离阻断区段，生成候选 TransferPlan 并物化为本体实例。（已知范围边界：整条馈线出线失电时不做自动切分段部分转供寻优。）"@zh ,
+        "R5 [负荷转供可行性判定]: 对候选方案依次校核四项硬约束——(0)严禁向故障/检修隔离区段反送电；(1)联络开关无故障且未被 Active 检修工单闭锁；(2)备用馈线转供后总负荷 <= ratedCapacityKW * 0.90（工程假设 90% 安全裕度）；(3)满足开环隔离前置（避免双电源合环且不造成非目标下游区段新增停电）。全部通过为 Feasible，否则为 Infeasible 并给出全部拒因。"@zh ,
+        "R6 [重要用户保电升级告警]: 受停电影响的用户中存在 ImportantCustomer（如一级保电医院）时，触发 CriticalOutageAlert（一级保电告警与应急电源联动提示）。"@zh ,
+        "R7 [检修工单态区分与影响预评估]: 仅 orderStatus='Active' 的工单在当前态对目标设备施加 isMaintenanceLocked=true（What-if 强行操作闭锁开关将触发闭锁违规告警）；orderStatus='Planned' 的计划工单不影响当前操作，仅在预评估推演中模拟隔离其边界开关并联合 R2/R4/R5/R6 评估预转供缩停电方案。"@zh ,
+        "R8 [多点失电反向故障溯源]: 给定多台失电配变与同馈线正常配变，利用 OWL-RL 物化的 upstreamOf 供电路径求交集并剔除正常路径，输出最小嫌疑故障设备集合，并自动读取图中 protectionTripped=true 及显式传入的保护动作信号进一步收敛。"@zh ,
+        "R9 [What-if 转供后全网校核]: 在预缓存静态闭包的内存克隆副本上施加开关变位操作序列并重跑 R1-R3，验证失电恢复、供电方向反转、闭锁违规检查及全网最新负荷分布。"@zh .
+
+pd:ruleSummary a owl:AnnotationProperty ;
+    rdfs:label "推理规则声明"@zh .
+
+pd:cimMapping a owl:AnnotationProperty ;
+    rdfs:label "IEC CIM 映射说明"@zh .
+
+# ==============================================================================
+# 一、21 个核心类定义 (Classes & Hierarchy)
+# ==============================================================================
+
+# --- 域 1：电网容器 (GridContainer, 3 classes) ---
+pd:GridContainer a owl:Class ;
+    rdfs:label "电网容器"@zh , "GridContainer"@en ;
+    pd:cimMapping "改名简化 <- cim:EquipmentContainer (IEC 61970-301 Core)"@zh ;
+    rdfs:comment "逻辑或站场级设备集合容器，与物理单台设备 Equipment 严格分离。"@zh .
+
+pd:Substation a owl:Class ;
+    rdfs:subClassOf pd:GridContainer ;
+    rdfs:label "变电站"@zh , "Substation"@en ;
+    pd:cimMapping "直接借鉴 <- cim:Substation (IEC 61970-301 Core)"@zh ;
+    rdfs:comment "配电网电源侧变电站，下辖母线与 10kV 出线馈线。"@zh .
+
+pd:Feeder a owl:Class ;
+    rdfs:subClassOf pd:GridContainer ;
+    rdfs:label "10kV馈线"@zh , "Feeder"@en ;
+    pd:cimMapping "直接借鉴 <- cim:Feeder (IEC 61970-301 / 61968 Core)"@zh ;
+    rdfs:comment "配电网 10kV 主干馈线容器，其运行负荷不静态存储，而由当前带电下游配变实时聚合推导。"@zh .
+
+# --- 域 2：物理设备 (Equipment, 10 classes) ---
+pd:Equipment a owl:Class ;
+    rdfs:label "电力设备"@zh , "Equipment"@en ;
+    pd:cimMapping "直接借鉴 <- cim:Equipment (IEC 61970-301 Core)"@zh ;
+    rdfs:comment "一次导电设备与二次保护设备的共同物理基类。"@zh .
+
+pd:ConductingEquipment a owl:Class ;
+    rdfs:subClassOf pd:Equipment ;
+    rdfs:label "一次导电设备"@zh , "ConductingEquipment"@en ;
+    pd:cimMapping "直接借鉴 <- cim:ConductingEquipment (IEC 61970-301 Core)"@zh ;
+    rdfs:comment "承载一次电流并参与物理连通关系 physicallyConnectedTo 的设备基类。"@zh .
+
+pd:Busbar a owl:Class ;
+    rdfs:subClassOf pd:ConductingEquipment ;
+    rdfs:label "母线"@zh , "Busbar"@en ;
+    pd:cimMapping "改名简化 <- cim:BusbarSection (IEC 61970-301 Wires)"@zh ;
+    rdfs:comment "变电站内 10kV 汇流母线，作为配网供电树遍历的电源根节点。"@zh .
+
+pd:LineSegment a owl:Class ;
+    rdfs:subClassOf pd:ConductingEquipment ;
+    rdfs:label "线路段"@zh , "LineSegment"@en ;
+    pd:cimMapping "改名简化 <- cim:ACLineSegment (IEC 61970-301 Wires)"@zh ;
+    rdfs:comment "相邻开关之间的最小可隔离 10kV 交流线路区段。"@zh .
+
+pd:DistributionTransformer a owl:Class ;
+    rdfs:subClassOf pd:ConductingEquipment ;
+    rdfs:label "配电变压器"@zh , "DistributionTransformer"@en ;
+    pd:cimMapping "改名简化 <- cim:PowerTransformer (IEC 61970-301 Wires)"@zh ;
+    rdfs:comment "10kV/0.4kV 台区配变，是 10kV 拓扑遍历的末端负荷节点及负荷数据单一事实源。"@zh .
+
+pd:Switch a owl:Class ;
+    rdfs:subClassOf pd:ConductingEquipment ;
+    rdfs:label "开关设备"@zh , "Switch"@en ;
+    pd:cimMapping "直接借鉴 <- cim:Switch (IEC 61970-301 Wires)"@zh ;
+    rdfs:comment "可控制一次拓扑通断的开关基类。"@zh .
+
+pd:CircuitBreaker a owl:Class ;
+    rdfs:subClassOf pd:Switch ;
+    rdfs:label "出线断路器"@zh , "CircuitBreaker"@en ;
+    pd:cimMapping "改名简化 <- cim:Breaker (IEC 61970-301 Wires)"@zh ;
+    rdfs:comment "位于变电站出线侧、具备开断短路电流能力的断路器。"@zh .
+
+pd:SectionSwitch a owl:Class ;
+    rdfs:subClassOf pd:Switch ;
+    rdfs:label "分段开关"@zh , "SectionSwitch"@en ;
+    pd:cimMapping "自创扩展 <- 无直接对应原类（按配网运行角色从 cim:Switch 派生）"@zh ;
+    rdfs:comment "常态闭合，用于将单条馈线划分为多个可隔离区段。"@zh .
+
+pd:TieSwitch a owl:Class ;
+    rdfs:subClassOf pd:Switch ;
+    rdfs:label "联络开关"@zh , "TieSwitch"@en ;
+    pd:cimMapping "自创扩展 <- 无直接对应原类（CIM 通过 Switch.normalOpen=true 表达）"@zh ;
+    rdfs:comment "常态断开，跨接两条不同馈线末端/中段以提供故障或过载转供通道。"@zh .
+
+pd:ProtectionDevice a owl:Class ;
+    rdfs:subClassOf pd:Equipment ;
+    rdfs:label "继电保护装置"@zh , "ProtectionDevice"@en ;
+    pd:cimMapping "改名简化 <- cim:ProtectionEquipment (IEC 61970-301 Protection)"@zh ;
+    rdfs:comment "二次保护设备，通过 protects 监测开关/线路段，不继承 ConductingEquipment，不参与一次导电拓扑。"@zh .
+
+# --- 域 3：电力用户 (Customer, 3 classes) ---
+pd:Customer a owl:Class ;
+    rdfs:label "电力用户"@zh , "Customer"@en ;
+    pd:cimMapping "改名简化（合并）<- cim:Customer (61968-11) + cim:EnergyConsumer (61970-301)"@zh ;
+    rdfs:comment "挂载于配电变压器低压侧的用电户群体或独立专变用户。"@zh .
+
+pd:OrdinaryCustomer a owl:Class ;
+    rdfs:subClassOf pd:Customer ;
+    rdfs:label "普通用户"@zh , "OrdinaryCustomer"@en ;
+    pd:cimMapping "自创扩展 <- 无直接对应原类（CIM 以 Customer 属性区分）"@zh ;
+    rdfs:comment "常规居民、商业或一般工业用户。"@zh .
+
+pd:ImportantCustomer a owl:Class ;
+    rdfs:subClassOf pd:Customer ;
+    rdfs:label "重要保电用户"@zh , "ImportantCustomer"@en ;
+    pd:cimMapping "自创扩展 <- 无直接对应原类（CIM 以 Customer.vip/priority 区分）"@zh ;
+    rdfs:comment "医院、政府应急指挥中心、关键数据中心等需优先保电的一级/特级负荷用户。"@zh .
+
+# --- 域 4：运行事件 (OperationalEvent, 4 classes) ---
+pd:OperationalEvent a owl:Class ;
+    rdfs:label "运行事件"@zh , "OperationalEvent"@en ;
+    pd:cimMapping "自创扩展 <- 无统一对应原类（归拢故障、检修、停电三类事件）"@zh ;
+    rdfs:comment "影响电网设备运行态或供电连续性的运行事件抽象基类。"@zh .
+
+pd:Fault a owl:Class ;
+    rdfs:subClassOf pd:OperationalEvent ;
+    rdfs:label "设备故障"@zh , "Fault"@en ;
+    pd:cimMapping "直接借鉴 <- cim:Fault (IEC 61970-301 Faults)"@zh ;
+    rdfs:comment "线路短路、单相接地或设备损坏等非计划故障事件。"@zh .
+
+pd:MaintenanceOrder a owl:Class ;
+    rdfs:subClassOf pd:OperationalEvent ;
+    rdfs:label "检修工单"@zh , "MaintenanceOrder"@en ;
+    pd:cimMapping "改名简化 <- cim:Work (IEC 61968-6 Work, kind=maintenance)"@zh ;
+    rdfs:comment "设备计划或正在执行的检修工单，严格通过 orderStatus 区分 Planned 与 Active。"@zh .
+
+pd:OutageEvent a owl:Class ;
+    rdfs:subClassOf pd:OperationalEvent ;
+    rdfs:label "停电事件"@zh , "OutageEvent"@en ;
+    pd:cimMapping "改名简化 <- cim:Outage (IEC 61968-3 Operations)"@zh ;
+    rdfs:comment "由故障、分闸或检修隔离推导生成的失电影响事件记录。"@zh .
+
+# --- 域 5：调度转供决策 (TransferPlan, 1 class) ---
+pd:TransferPlan a owl:Class ;
+    rdfs:label "负荷转供方案"@zh , "TransferPlan"@en ;
+    pd:cimMapping "自创扩展 <- 无直接对应原类（概念邻近 IEC 61968-3 SwitchingPlan）"@zh ;
+    rdfs:comment "针对失电恢复或馈线减载生成并经由 R5 校核的候选负荷转供决策对象。"@zh .
+
+# --- 同级类互斥公理 (OWL 2 AllDisjointClasses) ---
+[] a owl:AllDisjointClasses ;
+   owl:members ( pd:GridContainer pd:Equipment pd:Customer pd:OperationalEvent pd:TransferPlan ) .
+
+[] a owl:AllDisjointClasses ;
+   owl:members ( pd:Substation pd:Feeder ) .
+
+[] a owl:AllDisjointClasses ;
+   owl:members ( pd:ConductingEquipment pd:ProtectionDevice ) .
+
+[] a owl:AllDisjointClasses ;
+   owl:members ( pd:Busbar pd:LineSegment pd:DistributionTransformer pd:Switch ) .
+
+[] a owl:AllDisjointClasses ;
+   owl:members ( pd:CircuitBreaker pd:SectionSwitch pd:TieSwitch ) .
+
+[] a owl:AllDisjointClasses ;
+   owl:members ( pd:OrdinaryCustomer pd:ImportantCustomer ) .
+
+[] a owl:AllDisjointClasses ;
+   owl:members ( pd:Fault pd:MaintenanceOrder pd:OutageEvent ) .
+
+# ==============================================================================
+# 二、对象属性定义 (Object Properties: 静态拓扑 + 动态推理)
+# ==============================================================================
+
+# --- 静态容器与物理拓扑属性 ---
+pd:hasBusbar a owl:ObjectProperty ;
+    rdfs:label "包含母线"@zh ;
+    rdfs:domain pd:Substation ;
+    rdfs:range pd:Busbar ;
+    owl:inverseOf pd:busbarOfSubstation .
+
+pd:busbarOfSubstation a owl:ObjectProperty ;
+    rdfs:label "所属变电站(母线)"@zh ;
+    rdfs:domain pd:Busbar ;
+    rdfs:range pd:Substation .
+
+pd:hasFeeder a owl:ObjectProperty ;
+    rdfs:label "包含馈线"@zh ;
+    rdfs:domain pd:Substation ;
+    rdfs:range pd:Feeder ;
+    owl:inverseOf pd:feederOfSubstation .
+
+pd:feederOfSubstation a owl:ObjectProperty ;
+    rdfs:label "所属变电站(馈线)"@zh ;
+    rdfs:domain pd:Feeder ;
+    rdfs:range pd:Substation .
+
+pd:belongsToFeeder a owl:ObjectProperty ;
+    rdfs:label "静态归属馈线"@zh ;
+    rdfs:domain pd:ConductingEquipment ;
+    rdfs:range pd:Feeder ;
+    owl:inverseOf pd:hasEquipment ;
+    rdfs:comment "设备的设计/常态归属馈线（静态），区别于转供后动态变化的 currentlySuppliedBy。"@zh .
+
+pd:hasEquipment a owl:ObjectProperty ;
+    rdfs:label "包含一次设备"@zh ;
+    rdfs:domain pd:Feeder ;
+    rdfs:range pd:ConductingEquipment .
+
+pd:physicallyConnectedTo a owl:ObjectProperty , owl:SymmetricProperty ;
+    rdfs:label "物理相连"@zh ;
+    rdfs:domain pd:ConductingEquipment ;
+    rdfs:range pd:ConductingEquipment ;
+    rdfs:comment "无向物理电气连接（对称属性），裁剪 Terminal/ConnectivityNode 后的静态拓扑骨架。"@zh .
+
+pd:connectsFeeder a owl:ObjectProperty ;
+    rdfs:label "跨接馈线"@zh ;
+    rdfs:domain pd:TieSwitch ;
+    rdfs:range pd:Feeder ;
+    rdfs:comment "标识联络开关常态下所跨接的两条不同馈线。"@zh .
+
+pd:protects a owl:ObjectProperty ;
+    rdfs:label "保护设备"@zh ;
+    rdfs:domain pd:ProtectionDevice ;
+    rdfs:range pd:ConductingEquipment ;
+    owl:inverseOf pd:protectedBy .
+
+pd:protectedBy a owl:ObjectProperty ;
+    rdfs:label "受保护于"@zh ;
+    rdfs:domain pd:ConductingEquipment ;
+    rdfs:range pd:ProtectionDevice .
+
+pd:servesCustomer a owl:ObjectProperty ;
+    rdfs:label "供电用户"@zh ;
+    rdfs:domain pd:DistributionTransformer ;
+    rdfs:range pd:Customer ;
+    owl:inverseOf pd:servedByTransformer .
+
+pd:servedByTransformer a owl:ObjectProperty ;
+    rdfs:label "所属配变"@zh ;
+    rdfs:domain pd:Customer ;
+    rdfs:range pd:DistributionTransformer .
+
+pd:affectsEquipment a owl:ObjectProperty ;
+    rdfs:label "作用设备"@zh ;
+    rdfs:domain pd:OperationalEvent ;
+    rdfs:range pd:ConductingEquipment .
+
+pd:triggeredByProtection a owl:ObjectProperty ;
+    rdfs:label "关联保护动作"@zh ;
+    rdfs:domain pd:Fault ;
+    rdfs:range pd:ProtectionDevice .
+
+# --- 动态推演对象属性（不在静态 ABox 硬编码，仅在推理态物化） ---
+pd:directDownstreamOf a owl:ObjectProperty ;
+    rdfs:label "直接下游于"@zh ;
+    rdfs:subPropertyOf pd:downstreamOf ;
+    rdfs:domain pd:ConductingEquipment ;
+    rdfs:range pd:ConductingEquipment ;
+    rdfs:comment "R1 按当前带电供电树写入的单跳上下游关系，由 OWL-RL 自动提升并传递至 downstreamOf/upstreamOf。"@zh .
+
+pd:downstreamOf a owl:ObjectProperty , owl:TransitiveProperty ;
+    rdfs:label "下游于(传递)"@zh ;
+    rdfs:domain pd:ConductingEquipment ;
+    rdfs:range pd:ConductingEquipment ;
+    owl:inverseOf pd:upstreamOf .
+
+pd:upstreamOf a owl:ObjectProperty , owl:TransitiveProperty ;
+    rdfs:label "上游于(传递)"@zh ;
+    rdfs:domain pd:ConductingEquipment ;
+    rdfs:range pd:ConductingEquipment .
+
+pd:energizes a owl:ObjectProperty ;
+    rdfs:label "直接向其供电"@zh ;
+    rdfs:domain pd:ConductingEquipment ;
+    rdfs:range pd:ConductingEquipment ;
+    owl:inverseOf pd:energizedBy .
+
+pd:energizedBy a owl:ObjectProperty ;
+    rdfs:label "直接受电于"@zh ;
+    rdfs:domain pd:ConductingEquipment ;
+    rdfs:range pd:ConductingEquipment .
+
+pd:currentlySuppliedBy a owl:ObjectProperty ;
+    rdfs:label "当前实际供电馈线"@zh ;
+    rdfs:domain pd:ConductingEquipment ;
+    rdfs:range pd:Feeder ;
+    rdfs:comment "动态电气岛归属馈线；转供发生时可与静态 belongsToFeeder 不同。"@zh .
+
+pd:proposedTransferVia a owl:ObjectProperty ;
+    rdfs:label "拟经联络开关转供"@zh ;
+    rdfs:domain pd:TransferPlan ;
+    rdfs:range pd:TieSwitch .
+
+pd:sourceFeeder a owl:ObjectProperty ;
+    rdfs:label "转出馈线"@zh ;
+    rdfs:domain pd:TransferPlan ;
+    rdfs:range pd:Feeder .
+
+pd:targetBackupFeeder a owl:ObjectProperty ;
+    rdfs:label "目标备用馈线"@zh ;
+    rdfs:domain pd:TransferPlan ;
+    rdfs:range pd:Feeder .
+
+# ==============================================================================
+# 三、数据属性定义 (Data Properties: 静态事实 + 运行态物化)
+# ==============================================================================
+
+# --- 静态事实数据属性 ---
+pd:equipmentId a owl:DatatypeProperty ;
+    rdfs:label "设备/实体编号"@zh ;
+    rdfs:range xsd:string .
+
+pd:voltageLevelKV a owl:DatatypeProperty ;
+    rdfs:label "电压等级(kV)"@zh ;
+    rdfs:range xsd:decimal .
+
+pd:ratedCapacityKW a owl:DatatypeProperty ;
+    rdfs:label "额定容量(kW)"@zh ;
+    rdfs:range xsd:decimal ;
+    rdfs:comment "适用于 Feeder 与 DistributionTransformer 的额定视在/有功承载上限。"@zh .
+
+pd:currentLoadKW a owl:DatatypeProperty ;
+    rdfs:label "当前负荷(kW)"@zh ;
+    rdfs:domain pd:DistributionTransformer ;
+    rdfs:range xsd:decimal ;
+    rdfs:comment "严格限定仅存储在 DistributionTransformer（单一事实源）；Feeder 负荷一律动态聚合推导。"@zh .
+
+pd:normalClosed a owl:DatatypeProperty ;
+    rdfs:label "常态闭合"@zh ;
+    rdfs:domain pd:Switch ;
+    rdfs:range xsd:boolean .
+
+pd:isClosed a owl:DatatypeProperty ;
+    rdfs:label "当前闭合状态"@zh ;
+    rdfs:domain pd:Switch ;
+    rdfs:range xsd:boolean .
+
+pd:isPowerSource a owl:DatatypeProperty ;
+    rdfs:label "是否为正常电源源点"@zh ;
+    rdfs:domain pd:Busbar ;
+    rdfs:range xsd:boolean .
+
+pd:householdCount a owl:DatatypeProperty ;
+    rdfs:label "用户户数"@zh ;
+    rdfs:domain pd:Customer ;
+    rdfs:range xsd:integer .
+
+pd:priorityLevel a owl:DatatypeProperty ;
+    rdfs:label "保电等级"@zh ;
+    rdfs:domain pd:Customer ;
+    rdfs:range xsd:integer ;
+    rdfs:comment "1=一级保电，2=二级保电，3=普通用户。"@zh .
+
+pd:customerCategory a owl:DatatypeProperty ;
+    rdfs:label "用户类别"@zh ;
+    rdfs:domain pd:Customer ;
+    rdfs:range xsd:string .
+
+pd:orderStatus a owl:DatatypeProperty ;
+    rdfs:label "工单状态"@zh ;
+    rdfs:domain pd:MaintenanceOrder ;
+    rdfs:range xsd:string ;
+    rdfs:comment "取值 Planned | Active | Completed；仅 Active 触发当前态闭锁。"@zh .
+
+pd:scheduledWindow a owl:DatatypeProperty ;
+    rdfs:label "计划检修窗口"@zh ;
+    rdfs:domain pd:MaintenanceOrder ;
+    rdfs:range xsd:string .
+
+pd:workDescription a owl:DatatypeProperty ;
+    rdfs:label "检修内容说明"@zh ;
+    rdfs:domain pd:MaintenanceOrder ;
+    rdfs:range xsd:string .
+
+pd:faultType a owl:DatatypeProperty ;
+    rdfs:label "故障类型"@zh ;
+    rdfs:domain pd:Fault ;
+    rdfs:range xsd:string .
+
+pd:protectionTripped a owl:DatatypeProperty ;
+    rdfs:label "保护是否已动作跳闸"@zh ;
+    rdfs:domain pd:ProtectionDevice ;
+    rdfs:range xsd:boolean .
+
+# --- 动态推演数据属性（运行期写入克隆图，禁止写入静态 ABox） ---
+pd:isEnergized a owl:DatatypeProperty ;
+    rdfs:label "当前带电状态"@zh ;
+    rdfs:domain pd:ConductingEquipment ;
+    rdfs:range xsd:boolean .
+
+pd:derivedLoadKW a owl:DatatypeProperty ;
+    rdfs:label "动态聚合负荷(kW)"@zh ;
+    rdfs:range xsd:decimal ;
+    rdfs:comment "推理期实时聚合的馈线或线路段有功负荷。"@zh .
+
+pd:derivedLoadRate a owl:DatatypeProperty ;
+    rdfs:label "动态负载率"@zh ;
+    rdfs:range xsd:decimal .
+
+pd:loadStatus a owl:DatatypeProperty ;
+    rdfs:label "负荷运行状态"@zh ;
+    rdfs:range xsd:string ;
+    rdfs:comment "取值 Normal | HeavyLoad | Overloaded。"@zh .
+
+pd:isMaintenanceLocked a owl:DatatypeProperty ;
+    rdfs:label "当前检修闭锁状态"@zh ;
+    rdfs:domain pd:ConductingEquipment ;
+    rdfs:range xsd:boolean ;
+    rdfs:comment "仅当设备关联 orderStatus='Active' 的检修工单（或处于检修窗口沙箱推演）时为 true。"@zh .
+
+pd:isAffectedByOutage a owl:DatatypeProperty ;
+    rdfs:label "是否受停电影响"@zh ;
+    rdfs:range xsd:boolean .
+
+pd:criticalAlertLevel a owl:DatatypeProperty ;
+    rdfs:label "保电告警级别"@zh ;
+    rdfs:domain pd:ImportantCustomer ;
+    rdfs:range xsd:string .
+
+pd:planFeasible a owl:DatatypeProperty ;
+    rdfs:label "转供方案是否可行"@zh ;
+    rdfs:domain pd:TransferPlan ;
+    rdfs:range xsd:boolean .

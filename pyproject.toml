@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "power-distribution-ontology"
-version = "0.1.0"
+version = "0.2.0"
 description = "配电网本体模型构建与知识推理系统（OWL 2 + 混合推理引擎）"
 requires-python = ">=3.11"
 dependencies = [

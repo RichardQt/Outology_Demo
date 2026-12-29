@@ -205,8 +205,13 @@ def test_api_five_benchmark_questions_match_phase1(client: TestClient) -> None:
     assert q5["structured_result"]["feeders"]["Feeder_Y"]["derived_load_kw"] == 4100.0
 
 
-def test_api_chat_local_parser_and_variants(client: TestClient) -> None:
+def test_api_chat_local_parser_and_variants(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """覆盖 5 题自然语言 + 自由变体（含 m2 的减负荷 / 可行吗 / 英文 s1 open?）。"""
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     cases = [
         ("馈线X的分段开关S1断开后，哪些配变失电？影响多少户？", "simulate_switch_outage", "1200"),
         ("当前哪些设备过载了？该怎么10kV转供缓解？", "detect_overload_and_relief", "2400"),
@@ -230,8 +235,13 @@ def test_api_chat_local_parser_and_variants(client: TestClient) -> None:
             assert len(body["proof_trace"]) >= 1
 
 
-def test_api_chat_unknown_entities_rejected_not_swapped(client: TestClient) -> None:
+def test_api_chat_unknown_entities_rejected_not_swapped(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """回归 M2：提及本体中不存在的实体时必须返回 404，绝不静默替换成 S1/WO-2026-01 或概览。"""
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     unknown_questions = [
         ("S9断开后哪些用户失电", "S9"),
         ("S3断开后哪些用户失电", "S3"),
@@ -250,8 +260,13 @@ def test_api_chat_unknown_entities_rejected_not_swapped(client: TestClient) -> N
         assert not detail.startswith("'")  # 回归 m7：不带 Python KeyError repr 引号
 
 
-def test_api_chat_blank_oversized_and_unrecognized_inputs(client: TestClient) -> None:
+def test_api_chat_blank_oversized_and_unrecognized_inputs(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """回归 m1 & m5：空白与超长文本返回 422；乱码/闲聊返回 unrecognized 提示而非全网概览。"""
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     assert client.post("/api/chat", json={"question": ""}).status_code == 422
     assert client.post("/api/chat", json={"question": "   \n\t  "}).status_code == 422
     assert client.post("/api/chat", json={"question": "a" * 2001}).status_code == 422
@@ -311,19 +326,33 @@ def test_api_chat_llm_env_only_no_ssrf_and_strict_entity_validation(
     assert not mock_post.called
     assert r_no_env.json()["translator_mode"] == "local_parser"
 
-    # 通过服务端环境变量启用 LLM 模式
+    # 通过服务端环境变量启用 LLM 模式（含显式关闭思考模式）
     monkeypatch.setenv("LLM_API_KEY", "test-env-key")
     monkeypatch.setenv("LLM_BASE_URL", "https://mock.local/v1")
     monkeypatch.setenv("LLM_MODEL", "mock-translator")
+    monkeypatch.setenv("LLM_ENABLE_THINKING", "false")
 
-    # 1) 正常路径：模型只产出结构化计划，引擎产出真实 1200 户与规则链
+    # /api/health 显式暴露模型与思考模式状态
+    r_health_llm = client.get("/api/health")
+    assert r_health_llm.status_code == 200
+    assert r_health_llm.json()["llm_configured"] is True
+    assert r_health_llm.json()["llm_model"] == "mock-translator"
+    assert r_health_llm.json()["llm_thinking_enabled"] is False
+
+    # 1) 正常路径：模型只产出结构化计划，请求体显式携带 enable_thinking=False，响应注明模型与思考模式
     fake_ok = {"choices": [{"message": {"content": json.dumps({"intent": "simulate_switch_outage", "switches_to_open": ["S1"]})}}]}
     with patch("backend.agent.translator.DualModeTranslator._post_chat_completions", return_value=fake_ok) as mp:
         r_ok = client.post("/api/chat", json={"question": "把 S1 拉开会停多少户？"})
     assert r_ok.status_code == 200
     assert mp.called
+    sent_payload = mp.call_args.args[2]
+    assert sent_payload["enable_thinking"] is False
     body = r_ok.json()
     assert body["translator_mode"] == "llm_translator"
+    assert body["llm_model"] == "mock-translator"
+    assert body["llm_thinking_enabled"] is False
+    assert "mock-translator" in (body["translator_note"] or "")
+    assert "思考模式：已关闭" in (body["translator_note"] or "")
     assert body["structured_result"]["total_affected_households"] == 1200
     assert any(step["rule_id"] == "R2" for step in body["proof_trace"])
 
@@ -348,3 +377,33 @@ def test_api_chat_llm_env_only_no_ssrf_and_strict_entity_validation(
     assert r_fb.status_code == 200
     assert r_fb.json()["translator_mode"] == "local_parser"
     assert r_fb.json()["structured_result"]["total_affected_households"] == 1200
+
+
+def test_load_env_file_parses_and_respects_existing_env(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """校验 .env 加载器兼容 BOM/引号/注释，且不覆盖已有系统环境变量。"""
+    from backend.env import load_env_file
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\ufeff# comment\n"
+        "LLM_BASE_URL=https://api.example.com/v1 # inline comment\n"
+        'LLM_API_KEY="sk-quoted-value"\n'
+        "export LLM_MODEL='demo/model-v1'\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.setenv("LLM_MODEL", "existing-shell-model")
+
+    loaded = load_env_file(env_file)
+    assert loaded == {
+        "LLM_BASE_URL": "https://api.example.com/v1",
+        "LLM_API_KEY": "sk-quoted-value",
+    }
+    assert "LLM_MODEL" not in loaded
+
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)

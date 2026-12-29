@@ -71,12 +71,17 @@ npm run build
 
 ### 可选：启用 OpenAI 兼容大模型翻译（不配置也可离线完整运行）
 
-未配置环境变量时，`/api/chat` 自动使用**本地确定性自然语言解析器**，零外部依赖。若希望接入任意 OpenAI 兼容接口（如 DeepSeek、通义千问、OpenAI、本地 Ollama）做自然语言到结构化查询的翻译，仅通过**服务端环境变量**配置后再启动（出于 SSRF 安全考量，不接受在 HTTP 请求体中传入任意外部 `base_url`；模型只输出结构化 JSON，所有数值与推理结论由本体引擎生成）：
+未配置环境变量时，`/api/chat` 自动使用**本地确定性自然语言解析器**，零外部依赖。若希望接入任意 OpenAI 兼容接口（如 DeepSeek、通义千问、OpenAI、本地 Ollama）做自然语言到结构化查询的翻译，仅通过**服务端环境变量**配置后再启动（出于 SSRF 安全考量，不接受在 HTTP 请求体中传入任意外部 `base_url`；模型只输出结构化 JSON，所有数值与推理结论由本体引擎生成）。
+
+也可以将项目根目录的 `.env.example` 复制为 `.env` 并填入实际配置；通过 `run_server.py` 或 `backend.api.app` 启动时会自动加载 `.env`，已显式设置的系统环境变量优先。`.env` 已加入 `.gitignore`，请勿提交真实 Key。
+
+`LLM_ENABLE_THINKING` 支持 `true` / `false`（也兼容 `1/0`、`yes/no`、`on/off`）；未设置时，SiliconFlow 默认关闭思考模式，其他服务沿用其服务端默认行为。下面以 PowerShell 临时环境变量为例：
 
 ```powershell
 $env:LLM_BASE_URL = "https://api.deepseek.com/v1"
 $env:LLM_API_KEY  = "your-api-key"
 $env:LLM_MODEL    = "deepseek-chat"
+$env:LLM_ENABLE_THINKING = "false"
 .\.venv\Scripts\python.exe run_server.py
 ```
 
@@ -84,14 +89,14 @@ $env:LLM_MODEL    = "deepseek-chat"
 
 | 接口 | 方法 | 请求参数 / Query 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `/api/health` | `GET` | 无 | 服务状态、本体三元组规模、工程策略阈值假设与 LLM 模式状态 |
+| `/api/health` | `GET` | 无 | 服务状态、本体三元组规模、工程策略阈值假设，以及 `llm_configured`、`llm_model`、`llm_thinking_enabled` 等 LLM 模式状态 |
 | `/api/ontology` | `GET` | 无 | 查询 21 个核心类、16 条继承边、对象/数据属性及 9 条规则摘要 |
 | `/api/topology` | `GET` | 无 | 查询沙盘实时拓扑节点、边、3 条馈线动态聚合负荷、检修工单与基线规则链 |
 | `/api/simulate` | `POST` | JSON: `{switch_overrides: dict[str,bool], faulted_equipment: list[str], isolated_equipment: list[str]}`（各项上限 100） | What-if 开关变位/故障/隔离推演；返回最新拓扑态、反向供电标注、合环与闭锁违规 |
 | `/api/questions` | `GET` | 无 | 列出 5 道基准推理验证题元数据（`q1`–`q5`） |
 | `/api/questions/{q1..q5}` | `POST` | Query: `include_topology`（默认 `true`） | 执行单道基准推理题，返回实算结论、`structured_result`、完整 `proof_trace` 与 `highlight` |
 | `/api/questions/run-all` | `POST` | Query: `include_topology`（默认 `false`） | 一键批量运行全部 5 道基准推理题 |
-| `/api/chat` | `POST` | JSON: `{question: str (1~2000非空字符), include_topology: bool (默认 false)}` | 自然语言提问：返回 `translator_mode`、`parsed_query`、引擎实算 `answer`、`proof_trace` 与 `highlight` |
+| `/api/chat` | `POST` | JSON: `{question: str (1~2000非空字符), include_topology: bool (默认 false)}` | 自然语言提问：返回 `translator_mode`、`llm_model`、`llm_thinking_enabled`（仅大模型模式非空）、`parsed_query`、引擎实算 `answer`、`proof_trace` 与 `highlight` |
 
 ### 5 道验证题 `structured_result` 核心字段速查
 - **`q1`**：`de_energized_segments`, `de_energized_transformers`, `total_affected_households`, `critical_alerts`, `feeder_x_load_kw`, `transfer_candidates[]`

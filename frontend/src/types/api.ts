@@ -23,6 +23,7 @@ export interface HealthResponse {
   policy: PolicyOut
   llm_configured: boolean
   llm_model: string | null
+  llm_thinking_enabled?: boolean | null
 }
 
 export interface OntologyClassOut {
@@ -306,6 +307,8 @@ export interface ChatResponse {
   question: string
   translator_mode: 'llm_translator' | 'local_parser'
   translator_note: string | null
+  llm_model?: string | null
+  llm_thinking_enabled?: boolean | null
   parsed_query: AgentQueryPlan
   answer: string
   proof_trace: ProofStepOut[]

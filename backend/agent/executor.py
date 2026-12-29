@@ -93,10 +93,13 @@ class AgentExecutor:
         plan, mode, note = self.translator.translate(question)
         self._validate_plan(plan)
         answer, proof_steps, structured, highlight, snap = self._execute_plan(plan, include_topology)
+        _, llm_model, llm_thinking = self.translator.get_llm_status()
         return ChatResponse(
             question=question,
             translator_mode=mode,
             translator_note=note,
+            llm_model=llm_model if mode == "llm_translator" else None,
+            llm_thinking_enabled=llm_thinking if mode == "llm_translator" else None,
             parsed_query=plan,
             answer=answer,
             proof_trace=to_proof_out(proof_steps),
@@ -394,15 +397,19 @@ class AgentExecutor:
             if plan.follow_up_switches:
                 sim = self.reasoner.simulate_what_if(switch_overrides=plan.follow_up_switches)
                 trace.extend(sim.proof_trace)
+                status_zh = {"Overloaded": "过载", "HeavyLoad": "负荷较重", "Normal": "正常"}
                 f_brief = "、".join(
-                    f"{fid}={f.derived_load_kw:.0f}kW({f.load_rate*100:.1f}%, {f.load_status})"
+                    f"{fid} 为 {f.derived_load_kw:.0f} kW（{f.load_rate*100:.1f}%，{status_zh.get(f.load_status, f.load_status)}）"
                     for fid, f in sorted(sim.feeders.items())
                 )
                 sim_txt = (
-                    f" 后续模拟 {plan.follow_up_switches} 后：停电 {sim.outage.total_affected_households} 户，"
-                    f"合环告警 {len(sim.loop_warnings)}，闭锁违规 {len(sim.lock_violations)}，各馈线负荷：{f_brief}。"
+                    f" 模拟开关调整后：停电 {sim.outage.total_affected_households} 户，"
+                    f"并网冲突 {len(sim.loop_warnings)} 处、检修锁定冲突 {len(sim.lock_violations)} 处，各线路负荷：{f_brief}。"
                 )
-            answer = f"反向溯源定位最小嫌疑故障集合为 {loc.suspect_equipment}（收敛结果：{loc.refined_root_cause}）。{loc.explanation}{sim_txt}"
+            answer = (
+                f"根据停电范围倒推，最可能出问题的是 {' 或 '.join(loc.suspect_equipment)}"
+                f"（锁定结果：{'、'.join(loc.refined_root_cause)}）。{loc.explanation}{sim_txt}"
+            )
             highlight = GraphHighlightOut(
                 view_hint="abox",
                 suspect_nodes=list(loc.suspect_equipment),

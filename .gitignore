@@ -35,3 +35,7 @@ dist/
 
 # Logs
 *.log
+
+# Environment secrets
+.env
+.env.*.local

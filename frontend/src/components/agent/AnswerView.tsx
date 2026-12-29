@@ -324,9 +324,9 @@ export function AnswerView({
           )}
         </div>
 
-        <Section icon={<Activity className="h-3.5 w-3.5 text-slate-600" />} title="失电影响范围" first>
+        <Section icon={<Activity className="h-3.5 w-3.5 text-slate-600" />} title="停电影响范围" first>
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-slate-600">失电线路段：</span>
+            <span className="text-slate-600">停电线路：</span>
             {segs.length > 0 ? (
               segs.map((s) => <EntityChip key={s} id={s} tone="danger" onFocus={onFocusEntities} />)
             ) : (
@@ -334,7 +334,7 @@ export function AnswerView({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-slate-600">失电配变：</span>
+            <span className="text-slate-600">停电变压器：</span>
             {trs.length > 0 ? (
               trs.map((t) => <EntityChip key={t} id={t} tone="danger" onFocus={onFocusEntities} />)
             ) : (
@@ -345,7 +345,7 @@ export function AnswerView({
 
         {alerts.length > 0 && (
           <div className="space-y-1 border-l-2 border-red-500 bg-red-50/45 py-1.5 pr-2 pl-2.5 text-xs text-red-950">
-            <div className="font-semibold text-red-800">重要用户保电告警（R6）</div>
+            <div className="font-semibold text-red-800">重点单位停电提醒</div>
             {alerts.map((a, idx) => (
               <p key={idx} className="leading-relaxed">
                 <TextWithEntityChips text={a} onFocus={onFocusEntities} />
@@ -354,13 +354,13 @@ export function AnswerView({
           </div>
         )}
 
-        <Section icon={<ArrowRightLeft className="h-3.5 w-3.5 text-blue-600" />} title="负荷转供恢复建议">
+        <Section icon={<ArrowRightLeft className="h-3.5 w-3.5 text-blue-600" />} title="改道恢复供电建议">
           {feasibleCands.length > 0 ? (
             feasibleCands.map((c) => (
               <TransferCandidateCard key={c.tie_switch_id} cand={c} onFocus={onFocusEntities} />
             ))
           ) : (
-            <p className="text-[11px] text-slate-600">当前无满足全部硬约束的可行转供方案。</p>
+            <p className="text-[11px] text-slate-600">当前没有满足全部安全条件的改道复电方案。</p>
           )}
           {infeasibleCands.map((c) => (
             <TransferCandidateCard key={c.tie_switch_id} cand={c} onFocus={onFocusEntities} />
@@ -401,7 +401,7 @@ export function AnswerView({
           )}
         </div>
 
-        <Section icon={<Activity className="h-3.5 w-3.5 text-red-600" />} title="当前负荷异常识别" first>
+        <Section icon={<Activity className="h-3.5 w-3.5 text-red-600" />} title="当前负荷偏高设备" first>
           <ul className="space-y-1.5 text-[11.5px]">
             {ovFeeders.map((fid) => {
               const m = baseFeeders[fid]
@@ -459,13 +459,13 @@ export function AnswerView({
           </ul>
         </Section>
 
-        <Section icon={<ArrowRightLeft className="h-3.5 w-3.5 text-blue-600" />} title="10kV 馈线减载转供方案">
+        <Section icon={<ArrowRightLeft className="h-3.5 w-3.5 text-blue-600" />} title="线路减压分流方案">
           {feasibleCands.length > 0 ? (
             feasibleCands.map((c) => (
               <TransferCandidateCard key={c.tie_switch_id} cand={c} onFocus={onFocusEntities} />
             ))
           ) : (
-            <p className="text-[11px] text-slate-600">当前无满足约束的 10kV 减载转供方案。</p>
+            <p className="text-[11px] text-slate-600">当前没有满足安全条件的线路分流方案。</p>
           )}
           {infeasibleCands.map((c) => (
             <TransferCandidateCard key={c.tie_switch_id} cand={c} onFocus={onFocusEntities} />
@@ -473,7 +473,7 @@ export function AnswerView({
         </Section>
 
         {Object.keys(postFeeders).length > 0 && (
-          <Section icon={<CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />} title="转供后 What-if 校核（停电 0 户 · 合环 0 处）">
+          <Section icon={<CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />} title="分流后验证结果（0 户停电 · 无并网冲突）">
             <FeederMetricsList feeders={postFeeders} onFocus={onFocusEntities} />
           </Section>
         )}
@@ -500,22 +500,22 @@ export function AnswerView({
           {feasible ? (
             <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              判定可行 (Feasible)
+              可以操作
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 font-semibold text-red-700">
               <XCircle className="h-3.5 w-3.5 text-red-600" />
-              判定不可行 · 命中 {reasons.length} 项拒因
+              不可行 · 存在 {reasons.length} 项安全限制
             </span>
           )}
           <span className="font-mono text-slate-600">
-            预期负荷 {Math.round(projKw)}/{Math.round(ratedKw)} kW ({(projRate * 100).toFixed(1)}%)
+            转接后预计负荷 {Math.round(projKw)}/{Math.round(ratedKw)} kW ({(projRate * 100).toFixed(1)}%)
           </span>
         </div>
 
-        <Section icon={<ArrowRightLeft className="h-3.5 w-3.5 text-slate-600" />} title="评估通道与待转负荷" first>
+        <Section icon={<ArrowRightLeft className="h-3.5 w-3.5 text-slate-600" />} title="评估的转电路径与负荷" first>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span>通道：</span>
+            <span>路径：</span>
             {srcFeeder && <EntityChip id={srcFeeder} onFocus={onFocusEntities} />}
             {segs.map((s) => (
               <EntityChip key={s} id={s} tone="transfer" onFocus={onFocusEntities} />
@@ -524,12 +524,12 @@ export function AnswerView({
             {tieId && <EntityChip id={tieId} tone={feasible ? 'transfer' : 'locked'} onFocus={onFocusEntities} />}
             <ArrowRight className="h-3 w-3 text-slate-400" />
             {backupFeeder && <EntityChip id={backupFeeder} tone={feasible ? 'ok' : 'warn'} onFocus={onFocusEntities} />}
-            <span className="font-mono text-[10.5px] text-slate-600">（待转 {Math.round(loadKw)} kW）</span>
+            <span className="font-mono text-[10.5px] text-slate-600">（计划转接 {Math.round(loadKw)} kW）</span>
           </div>
         </Section>
 
         {!feasible && reasons.length > 0 && (
-          <Section icon={<Lock className="h-3.5 w-3.5 text-red-600" />} title="硬约束拒否明细（R5）">
+          <Section icon={<Lock className="h-3.5 w-3.5 text-red-600" />} title="不能直接操作的具体原因">
             <ol className="space-y-1.5">
               {reasons.map((r, idx) => (
                 <li
@@ -570,55 +570,62 @@ export function AnswerView({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 pb-2 text-xs tabular-nums">
           {orderId && <EntityChip id={orderId} tone={isLocked ? 'locked' : 'warn'} onFocus={onFocusEntities} />}
           <span className={isLocked ? 'font-semibold text-violet-700' : 'font-semibold text-amber-800'}>
-            {orderStatus} · {isLocked ? '当前已闭锁' : '当前未闭锁'}
+            {orderStatus === 'Planned'
+              ? '计划中'
+              : orderStatus === 'Active'
+                ? '施工中'
+                : orderStatus === 'Completed'
+                  ? '已完成'
+                  : orderStatus}{' '}
+            · {isLocked ? '当前已锁定' : '当前未锁定'}
           </span>
           {reducedHh > 0 && (
             <span className="font-mono font-semibold text-emerald-700">
-              预转供减停 {reducedHh} 户
+              提前改道少停 {reducedHh} 户
             </span>
           )}
         </div>
 
-        <Section icon={<Wrench className="h-3.5 w-3.5 text-amber-700" />} title="工单态与检修隔离边界" first>
+        <Section icon={<Wrench className="h-3.5 w-3.5 text-amber-700" />} title="工单状态与停电隔离范围" first>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             {targetEq && (
               <>
-                <span className="text-slate-500">作业设备：</span>
+                <span className="text-slate-500">检修设备：</span>
                 <EntityChip id={targetEq} tone="warn" onFocus={onFocusEntities} />
               </>
             )}
-            <span className="text-slate-500">需拉开隔离边界：</span>
+            <span className="text-slate-500">开工需断开开关：</span>
             {isoSwitches.map((sw) => (
               <EntityChip key={sw} id={sw} tone="warn" onFocus={onFocusEntities} />
             ))}
           </div>
           <div className="grid grid-cols-3 gap-1.5 pt-0.5 font-mono tabular-nums">
             <div className="rounded-md border border-slate-200 bg-slate-50/80 px-2 py-1">
-              <div className="text-[10px] text-slate-500">直接隔离停电</div>
+              <div className="text-[10px] text-slate-500">不改道停电</div>
               <div className="text-xs font-semibold text-slate-800">{withoutHh} 户</div>
             </div>
             <div className="rounded-md border border-emerald-200 bg-emerald-50/70 px-2 py-1">
-              <div className="text-[10px] text-emerald-800">预转供后停电</div>
+              <div className="text-[10px] text-emerald-800">改道后停电</div>
               <div className="text-xs font-semibold text-emerald-900">
                 {withHh !== null && withHh !== undefined ? `${withHh} 户` : '-'}
               </div>
             </div>
             <div className="rounded-md border border-blue-200 bg-blue-50/70 px-2 py-1">
-              <div className="text-[10px] text-blue-800">缩减停电户数</div>
+              <div className="text-[10px] text-blue-800">减少停电</div>
               <div className="text-xs font-semibold text-blue-900">-{reducedHh} 户</div>
             </div>
           </div>
         </Section>
 
         {pre && (
-          <Section icon={<ArrowRightLeft className="h-3.5 w-3.5 text-blue-600" />} title="预转供优化方案">
+          <Section icon={<ArrowRightLeft className="h-3.5 w-3.5 text-blue-600" />} title="提前改道供电方案">
             <TransferCandidateCard cand={pre} onFocus={onFocusEntities} />
           </Section>
         )}
 
         {alerts.length > 0 && (
           <div className="space-y-1 border-l-2 border-red-500 bg-red-50/45 py-1.5 pr-2 pl-2.5 text-xs text-red-950">
-            <div className="font-semibold text-red-800">重要用户保电告警（R6）</div>
+            <div className="font-semibold text-red-800">重点单位停电提醒</div>
             {alerts.map((a, idx) => (
               <p key={idx} className="leading-relaxed">
                 <TextWithEntityChips text={a} onFocus={onFocusEntities} />
@@ -628,7 +635,7 @@ export function AnswerView({
         )}
 
         {Object.keys(postFeeders).length > 0 && (
-          <Section icon={<Activity className="h-3.5 w-3.5 text-slate-600" />} title="预转供后各馈线负荷">
+          <Section icon={<Activity className="h-3.5 w-3.5 text-slate-600" />} title="改道后各线路负荷">
             <FeederMetricsList feeders={postFeeders} onFocus={onFocusEntities} />
           </Section>
         )}
@@ -650,31 +657,31 @@ export function AnswerView({
     return (
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-slate-100 pb-2 text-xs tabular-nums">
-          <span className="font-semibold text-amber-800">嫌疑设备 {suspects.length} 处</span>
+          <span className="font-semibold text-amber-800">最可能故障点 {suspects.length} 处</span>
           {reversed && (
             <span className="inline-flex items-center gap-1 font-semibold text-blue-700">
               <GitBranch className="h-3.5 w-3.5 text-blue-600" />
-              潮流反转已证实
+              已改由备用线路反向送电
             </span>
           )}
           {postHh !== null && postHh !== undefined && (
             <span className="font-mono font-semibold text-emerald-700">
-              转供后停电 {postHh} 户
+              改道后停电 {postHh} 户
             </span>
           )}
         </div>
 
-        <Section icon={<Radar className="h-3.5 w-3.5 text-amber-700" />} title="多点失电反向溯源（R8）" first>
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="text-slate-500">无保护遥信最小嫌疑集：</span>
+        <Section icon={<Radar className="h-3.5 w-3.5 text-amber-700" />} title="第一步：根据停电范围倒推故障点" first>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+            <span className="text-slate-600">没有保护报警时，最可能出问题：</span>
             {suspects.map((id) => (
               <EntityChip key={id} id={id} tone="warn" onFocus={onFocusEntities} />
             ))}
           </div>
           {refined && refined.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="text-slate-500">
-                {sr.refined_with_prot_s1 ? '叠加保护 Prot_S1 收敛：' : '保护收敛结果：'}
+            <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+              <span className="text-slate-600">
+                {sr.refined_with_prot_s1 ? '结合保护装置 Prot_S1 跳闸报警后锁定：' : '结合保护跳闸报警后锁定：'}
               </span>
               {refined.map((id) => (
                 <EntityChip key={id} id={id} tone="danger" onFocus={onFocusEntities} />
@@ -682,26 +689,31 @@ export function AnswerView({
             </div>
           )}
           {explanation && (
-            <p className="rounded-md border border-slate-200/80 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
+            <p className="rounded-md border border-slate-200/80 bg-slate-50 px-2.5 py-1.5 text-[11.5px] leading-relaxed text-slate-700">
               <TextWithEntityChips text={explanation} onFocus={onFocusEntities} />
             </p>
           )}
         </Section>
 
         {(reversed !== undefined || Object.keys(feeders).length > 0) && (
-          <Section icon={<GitBranch className="h-3.5 w-3.5 text-blue-600" />} title="What-if 断 S1 + 合 L1 校核与潮流反转">
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <Section icon={<GitBranch className="h-3.5 w-3.5 text-blue-600" />} title="第二步：断开 S1、合上 L1 改道复电后的验证">
+            <div className="space-y-1 text-[11.5px]">
               {reversed && (
-                <span className="inline-flex items-center gap-1 text-blue-800">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-blue-600" />
-                  OWL-RL 传递闭包证实 <EntityChip id="Line_X2" tone="transfer" onFocus={onFocusEntities} /> 现处于{' '}
-                  <EntityChip id="Line_X3" tone="transfer" onFocus={onFocusEntities} /> /{' '}
-                  <EntityChip id="L1" tone="transfer" onFocus={onFocusEntities} /> 下游
-                </span>
+                <div className="flex flex-wrap items-center gap-1 text-blue-900">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                  <span>供电方向已调头：原本从左侧取电的</span>
+                  <EntityChip id="Line_X2" tone="transfer" onFocus={onFocusEntities} />
+                  <span>现在改由右侧备用线路经</span>
+                  <EntityChip id="L1" tone="transfer" onFocus={onFocusEntities} />
+                  <span>→</span>
+                  <EntityChip id="Line_X3" tone="transfer" onFocus={onFocusEntities} />
+                  <span>反向送电过来。</span>
+                </div>
               )}
-              <span className="font-mono text-[10.5px] text-slate-600">
-                合环告警 {loopWarns.length} · 闭锁违规 {lockViols.length}
-              </span>
+              <div className="text-[11px] text-slate-600">
+                安全检查：并网冲突 {loopWarns.length} 处 · 检修锁定冲突 {lockViols.length} 处
+                {postHh === 0 ? ' · 停电用户已全部恢复用电' : ''}
+              </div>
             </div>
             <FeederMetricsList feeders={feeders} onFocus={onFocusEntities} />
           </Section>

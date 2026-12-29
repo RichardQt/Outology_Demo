@@ -1285,26 +1285,32 @@ class GridOntologyReasoner:
                     if eq_id in suspects and eq_id not in refined:
                         refined.append(eq_id)
 
-        # 修复 D9：区分 4 种清晰准确的说明文案
+        # 修复 D9：区分 4 种清晰准确的说明文案（通俗化表述，避免晦涩术语）
         if not suspects:
             explanation = (
-                "未定位到符合条件的嫌疑故障设备：所给失电配变与正常配变的供电路径存在冲突或无有效公共上游。"
+                "未能找到符合条件的故障位置：停电变压器与正常变压器的供电路径存在矛盾，没有共同的独有上游设备。"
             )
         elif refined:
             explanation = (
-                f"纯拓扑反向求交得到最小嫌疑集合 {suspects}；结合已动作继电保护信号 {merged_tripped}，"
-                f"进一步收敛根因为 {refined}。"
+                f"根据停电范围倒推，问题只可能出在 {' 或 '.join(suspects)}；"
+                f"结合保护装置 {'、'.join(merged_tripped)} 的跳闸记录，可进一步锁定故障就在 {'、'.join(refined)}。"
             )
         elif merged_tripped:
             explanation = (
-                f"纯拓扑反向求交得到最小嫌疑集合 {suspects}；已读取继电保护动作信号 {merged_tripped}，"
-                f"但其保护对象不在当前嫌疑集合内，未能进一步收敛。"
+                f"根据停电范围倒推，问题只可能出在 {' 或 '.join(suspects)}；"
+                f"虽然收到了保护装置 {'、'.join(merged_tripped)} 的动作记录，但它不在这一片停电范围内，暂时无法进一步缩小范围。"
             )
         else:
-            explanation = (
-                f"在无保护动作遥信时，{suspects} 在纯拓扑上等价（上游开关跳闸/断开与紧邻下游线路段首端故障致该开关跳闸"
-                f"会产生相同的失电模式），故返回最小故障嫌疑集合而非武断猜测单一点。"
-            )
+            if len(suspects) >= 2:
+                explanation = (
+                    f"在没有收到保护跳闸信号时，仅靠停电范围无法区分是开关 {suspects[0]} 自身断开，"
+                    f"还是紧挨着它的线路 {suspects[1]} 发生故障引起跳闸——这两种情况造成的停电范围完全一样，"
+                    f"所以先把 {' 和 '.join(suspects)} 都列为最可能的故障点，避免草率猜测。"
+                )
+            else:
+                explanation = (
+                    f"在没有收到保护跳闸信号时，根据停电和正常供电的边界倒推，最可能的故障位置为 {'、'.join(suspects)}。"
+                )
 
         steps = [
             ProofStep(

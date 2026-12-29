@@ -17,11 +17,11 @@ interface BenchmarkBarProps {
 }
 
 const SHORT_TITLES: Record<QuestionId, string> = {
-  q1: '故障与VIP',
-  q2: '过载减载',
-  q3: '三约束拒否',
+  q1: '停电与保电',
+  q2: '过载分流',
+  q3: '禁用原因',
   q4: '计划检修',
-  q5: '溯源反转',
+  q5: '查故障与改道',
 }
 
 export function BenchmarkBar({

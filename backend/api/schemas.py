@@ -33,6 +33,7 @@ class HealthResponse(BaseModel):
     policy: PolicyOut
     llm_configured: bool
     llm_model: str | None = None
+    llm_thinking_enabled: bool | None = None
 
 
 # ==============================================================================
@@ -336,6 +337,8 @@ class ChatResponse(BaseModel):
     question: str
     translator_mode: Literal["llm_translator", "local_parser"]
     translator_note: str | None = None
+    llm_model: str | None = None
+    llm_thinking_enabled: bool | None = None
     parsed_query: AgentQueryPlan
     answer: str
     proof_trace: list[ProofStepOut]

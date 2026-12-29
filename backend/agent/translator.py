@@ -50,9 +50,28 @@ class DualModeTranslator:
         model = os.getenv("LLM_MODEL") or os.getenv("OPENAI_MODEL") or "gpt-4o-mini"
         return api_key, base_url, model
 
+    @staticmethod
+    def resolve_thinking_mode(base_url: str | None = None) -> bool | None:
+        raw = os.getenv("LLM_ENABLE_THINKING")
+        if raw is not None and raw.strip() != "":
+            val = raw.strip().lower()
+            if val in {"false", "0", "no", "off"}:
+                return False
+            if val in {"true", "1", "yes", "on"}:
+                return True
+        if base_url and "siliconflow" in base_url.lower():
+            return False
+        return None
+
     def is_llm_configured(self) -> tuple[bool, str | None]:
         api_key, _, model = self.resolve_llm_config()
         return bool(api_key), (model if api_key else None)
+
+    def get_llm_status(self) -> tuple[bool, str | None, bool | None]:
+        api_key, base_url, model = self.resolve_llm_config()
+        if not api_key:
+            return False, None, None
+        return True, model, self.resolve_thinking_mode(base_url)
 
     def translate(
         self,
@@ -61,19 +80,46 @@ class DualModeTranslator:
         """优先尝试环境变量配置的 OpenAI 兼容模型翻译，未配置或异常时降级到本地解析器。"""
         api_key, base_url, model = self.resolve_llm_config()
         if api_key:
+            thinking_mode = self.resolve_thinking_mode(base_url)
             try:
                 parsed_url = urlparse(base_url)
                 if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
                     raise ValueError(f"非法 LLM_BASE_URL: {base_url}")
-                plan = self._translate_with_llm(question, api_key, base_url, model)
-                return plan, "llm_translator", f"已由模型 {model} 翻译为结构化查询，推理全部由本体引擎执行"
+                plan = self._translate_with_llm(
+                    question,
+                    api_key,
+                    base_url,
+                    model,
+                    enable_thinking=thinking_mode,
+                )
+                thinking_label = (
+                    "思考模式：已关闭"
+                    if thinking_mode is False
+                    else ("思考模式：已开启" if thinking_mode is True else "思考模式：默认")
+                )
+                return (
+                    plan,
+                    "llm_translator",
+                    f"已使用大模型 {model}（{thinking_label}）理解问题并生成查询条件；具体供电计算与结论均由本体推理引擎实算。",
+                )
             except Exception as exc:  # noqa: BLE001
                 plan = self._translate_locally(question)
-                return plan, "local_parser", f"模型翻译不可用({type(exc).__name__})，已降级到本地确定性解析器"
+                return (
+                    plan,
+                    "local_parser",
+                    f"大模型 {model} 调用异常（{type(exc).__name__}），本次已切换为本地规则解析（未使用大模型）。",
+                )
         plan = self._translate_locally(question)
-        return plan, "local_parser", "未配置外部 LLM Key，使用本地确定性自然语言解析器（零外部依赖）"
+        return plan, "local_parser", "未配置大模型密钥，本次使用本地规则解析（未使用大模型）。"
 
-    def _translate_with_llm(self, question: str, api_key: str, base_url: str, model: str) -> AgentQueryPlan:
+    def _translate_with_llm(
+        self,
+        question: str,
+        api_key: str,
+        base_url: str,
+        model: str,
+        enable_thinking: bool | None = None,
+    ) -> AgentQueryPlan:
         schema_json = json.dumps(AgentQueryPlan.model_json_schema(), ensure_ascii=False)
         catalog_json = json.dumps(self.entity_catalog, ensure_ascii=False)
         system_prompt = (
@@ -86,7 +132,7 @@ class DualModeTranslator:
             f"合法实体目录：{catalog_json}\n"
             f"输出 JSON Schema：{schema_json}"
         )
-        payload = {
+        payload: dict[str, object] = {
             "model": model,
             "temperature": 0,
             "response_format": {"type": "json_object"},
@@ -95,8 +141,11 @@ class DualModeTranslator:
                 {"role": "user", "content": question},
             ],
         }
+        if enable_thinking is not None:
+            payload["enable_thinking"] = enable_thinking
         data = self._post_chat_completions(base_url, api_key, payload)
         content = data["choices"][0]["message"]["content"].strip()
+        content = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
         m = re.search(r"\{.*\}", content, flags=re.S)
         if not m:
             raise ValueError("LLM 返回内容未包含合法 JSON 对象")

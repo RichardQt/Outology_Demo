@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.agent import AgentExecutor
+from backend.env import load_env_file
 from .schemas import (
     ChatRequest,
     ChatResponse,
@@ -60,7 +61,7 @@ def create_app(tbox_path: Path = DEFAULT_TBOX, abox_path: Path = DEFAULT_ABOX) -
 
     app = FastAPI(
         title="配电网本体模型与知识推理 API",
-        version="1.0.0",
+        version="1.1.0",
         default_response_class=UTF8JSONResponse,
         description=(
             "基于 OWL 2 (rdflib + owlrl) 与确定性业务规则 (R1-R9) 的配电网知识推理服务。"
@@ -94,7 +95,7 @@ def create_app(tbox_path: Path = DEFAULT_TBOX, abox_path: Path = DEFAULT_ABOX) -
     @app.get("/api/health", response_model=HealthResponse, tags=["系统"])
     def health() -> HealthResponse:
         base = service.reasoner.run_state()
-        llm_ok, llm_model = executor.translator.is_llm_configured()
+        llm_ok, llm_model, llm_thinking = executor.translator.get_llm_status()
         return HealthResponse(
             ontology_classes=len(service.reasoner.get_tbox_classes()),
             base_triples=base.base_triple_count,
@@ -102,6 +103,7 @@ def create_app(tbox_path: Path = DEFAULT_TBOX, abox_path: Path = DEFAULT_ABOX) -
             policy=service.get_policy(),
             llm_configured=llm_ok,
             llm_model=llm_model,
+            llm_thinking_enabled=llm_thinking,
         )
 
     @app.get("/api/ontology", response_model=OntologyResponse, tags=["本体模型"])
@@ -176,4 +178,5 @@ def create_app(tbox_path: Path = DEFAULT_TBOX, abox_path: Path = DEFAULT_ABOX) -
     return app
 
 
+load_env_file()
 app = create_app()

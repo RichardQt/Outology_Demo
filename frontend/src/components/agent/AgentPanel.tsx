@@ -32,6 +32,8 @@ export interface FeedItem {
   answer: string
   translatorMode?: 'llm_translator' | 'local_parser'
   translatorNote?: string | null
+  llmModel?: string | null
+  llmThinkingEnabled?: boolean | null
   parsedQuery?: AgentQueryPlan
   structuredResult?: Record<string, unknown>
   proofTrace: ProofStepOut[]
@@ -205,13 +207,30 @@ export function AgentPanel({
                   >
                     {/* 1. 记录顶栏 */}
                     <header className="flex items-center justify-between gap-2 bg-slate-50/75 px-3.5 py-1.5">
-                      <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <h3 className="truncate text-xs font-semibold text-slate-900">
                           {item.title}
                         </h3>
-                        {item.translatorMode && (
-                          <span className="font-mono text-[11px] text-slate-500">
-                            {item.translatorMode === 'llm_translator' ? 'LLM解析' : '本地解析'}
+                        {item.translatorMode === 'llm_translator' ? (
+                          <span className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-blue-800">
+                            大模型 · {item.llmModel ?? 'LLM'}
+                            {item.llmThinkingEnabled === false
+                              ? ' · 思考已关'
+                              : item.llmThinkingEnabled === true
+                                ? ' · 思考已开'
+                                : ''}
+                          </span>
+                        ) : item.translatorMode === 'local_parser' ? (
+                          <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] text-slate-600">
+                            本地规则解析（未用大模型）
+                          </span>
+                        ) : item.kind === 'question' ? (
+                          <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] text-slate-600">
+                            规则引擎直算（未用大模型）
+                          </span>
+                        ) : (
+                          <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] text-slate-600">
+                            规则引擎推演（未用大模型）
                           </span>
                         )}
                       </div>
@@ -250,8 +269,14 @@ export function AgentPanel({
                         onFocusEntities={onFocusEntities}
                       />
                       {item.translatorNote && (
-                        <p className="border-t border-slate-100 pt-1.5 text-[11.5px] text-slate-600">
-                          注：{item.translatorNote}
+                        <p
+                          className={
+                            item.translatorMode === 'llm_translator'
+                              ? 'rounded border border-blue-200/80 bg-blue-50/60 px-2.5 py-1.5 text-[11.5px] leading-relaxed text-blue-950'
+                              : 'border-t border-slate-100 pt-1.5 text-[11.5px] text-slate-600'
+                          }
+                        >
+                          说明：{item.translatorNote}
                         </p>
                       )}
                     </div>

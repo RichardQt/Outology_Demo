@@ -37,35 +37,43 @@ DEFAULT_ABOX = ROOT / "ontology" / "abox_sandbox.ttl"
 BENCHMARK_QUESTIONS: list[QuestionMetaOut] = [
     QuestionMetaOut(
         question_id="q1",
-        title="故障传播与重要用户保电告警",
-        prompt="馈线 X 的分段开关 S1 断开后，哪些配变失电？共影响多少用户？是否涉及重要保电用户？应如何转供恢复？",
+        title="开关断开停电范围与重点保电提醒",
+        prompt="馈线 X 的分段开关 S1 断开后，哪些变压器会停电？共影响多少户？有没有医院等重点保电单位？怎么改道恢复供电？",
         rules_covered=["R7", "R1", "R2", "R6", "R3", "R4", "R5"],
     ),
     QuestionMetaOut(
         question_id="q2",
-        title="过载识别与 10kV 馈线减载转供择优",
-        prompt="当前电网存在哪些过载或重载设备？若通过 10kV 倒闸转供缓解过载，应执行什么操作、转到哪条备用馈线？请给出容量校核依据。",
+        title="线路过载检查与负荷分流方案",
+        prompt="目前电网里哪些线路或变压器负荷过重？如果要把超负荷线路的一部分电分流到备用线路，应该怎么操作？备用线路扛得住吗？",
         rules_covered=["R7", "R1", "R3", "R4", "R5", "R9"],
     ),
     QuestionMetaOut(
         question_id="q3",
-        title="约束拒否反例（检修闭锁 + 容量越限 + 防合环）",
-        prompt="当前能否通过联络开关 L2 直接将馈线 X 的负荷（Line_X2）转供至馈线 Z？如果直接合上 L2 而不先断开分段开关会有什么风险？",
+        title="为什么不能经 L2 直接转电（三项安全限制）",
+        prompt="现在能不能直接合上联络开关 L2，把馈线 X（Line_X2）的电转给馈线 Z 来供？如果直接合上开关会有什么安全风险？",
         rules_covered=["R7", "R1", "R4", "R5"],
     ),
     QuestionMetaOut(
         question_id="q4",
-        title="计划检修工单影响预评估与预转供优化",
-        prompt="计划执行检修工单 WO-2026-01（计划停电检修 Line_X2）前，预评估停电范围、重要用户风险及预转供方案；并确认该计划工单当前是否已闭锁设备。",
+        title="计划检修停电评估与减少停电方案",
+        prompt="准备执行检修工单 WO-2026-01（检修 Line_X2）前，先算一下会影响多少户和重点单位、能不能提前改道少停电；同时确认这张计划工单现在有没有锁定设备。",
         rules_covered=["R7", "R1", "R2", "R6", "R4", "R5", "R9"],
     ),
     QuestionMetaOut(
         question_id="q5",
-        title="多点失电反向故障溯源 + What-if 潮流反转校核",
-        prompt="若配变 B 和配变 C 同时上报失电，而配变 A 供电正常，请反向定位最可能的故障/跳闸嫌疑集合；若确认为 S1 断开并执行合上 L1 全量转供，请验证全网供电方向反转与最新负荷分布。",
+        title="多处停电查找故障点与改道复电验证",
+        prompt="如果配变 B 和配变 C 同时停电，而配变 A 供电正常，最可能是哪里出了问题？如果确认是开关 S1 断开并合上备用开关 L1 改道供电，大家能否恢复用电、供电方向和各线路负荷会怎么变化？",
         rules_covered=["R8", "R7", "R1", "R3", "R9"],
     ),
 ]
+
+
+def _zh_load_status(status: str) -> str:
+    return {"Overloaded": "过载", "HeavyLoad": "负荷较重", "Normal": "正常"}.get(status, status)
+
+
+def _zh_order_status(status: str) -> str:
+    return {"Planned": "计划中", "Active": "施工中", "Completed": "已完成"}.get(status, status)
 
 
 def to_proof_out(steps: list[ProofStep]) -> list[ProofStepOut]:
@@ -859,18 +867,18 @@ class GridApiService:
             trace = state.proof_trace + t_steps
             best = next((c for c in cands if c.feasible), None)
             best_txt = (
-                f"推荐合上联络开关 {best.tie_switch_id} 将负荷 ({best.transfer_load_kw:.0f} kW) 转供至备用馈线 "
-                f"{best.backup_feeder_id}（转供后 {best.backup_projected_load_kw:.0f}/{best.backup_rated_capacity_kw:.0f} kW = "
-                f"{best.backup_projected_load_rate*100:.1f}%，满足 ≤{self.reasoner.policy.transfer_safety_limit*100:.0f}% 工程安全假设线"
+                f"建议合上备用联络开关 {best.tie_switch_id}，把停电区域的 {best.transfer_load_kw:.0f} kW 用电改由备用线路 "
+                f"{best.backup_feeder_id} 供电（改道后 {best.backup_feeder_id} 负荷为 {best.backup_projected_load_kw:.0f}/{best.backup_rated_capacity_kw:.0f} kW，"
+                f"负载率 {best.backup_projected_load_rate*100:.1f}%，未超过 {self.reasoner.policy.transfer_safety_limit*100:.0f}% 安全上限"
                 f"{'；' + '；'.join(best.advisory_notes) if best.advisory_notes else ''}）。"
                 if best
-                else "当前无可行转供方案。"
+                else "当前没有满足全部安全条件的改道复电方案。"
             )
             answer = (
-                f"开关 S1 断开后，下游线路段 {state.outage.de_energized_segments} 及配变 "
-                f"{state.outage.de_energized_transformers} 失电，共影响 {state.outage.total_affected_households} 户。"
-                f"重要用户保电告警：{'；'.join(state.outage.critical_alerts) or '无'}。"
-                f"此时馈线 X 动态负荷降至 {state.feeders['Feeder_X'].derived_load_kw:.0f} kW。"
+                f"开关 S1 断开后，下游线路 {'、'.join(state.outage.de_energized_segments)} 和变压器 "
+                f"{'、'.join(state.outage.de_energized_transformers)} 会停电，共影响 {state.outage.total_affected_households} 户。"
+                f"重点保电提醒：{'；'.join(state.outage.critical_alerts) or '无'}。"
+                f"此时馈线 X 自身负荷降至 {state.feeders['Feeder_X'].derived_load_kw:.0f} kW。"
                 f"{best_txt}"
             )
             highlight = GraphHighlightOut(
@@ -928,18 +936,18 @@ class GridApiService:
                 post = self.reasoner.simulate_what_if(switch_overrides=post_overrides)
             trace = state.proof_trace + t_steps + ([post.proof_trace[-1]] if post else [])
 
-            ov_f_str = "、".join(f"{f.feeder_id}({f.derived_load_kw:.0f}/{f.rated_capacity_kw:.0f}kW={f.load_rate*100:.1f}%)" for f in ov_feeders) or "无"
-            ov_t_str = "、".join(f"{t.transformer_id}({t.current_load_kw:.0f}/{t.rated_capacity_kw:.0f}kW={t.load_rate*100:.1f}%，{t.relief_note})" for t in ov_trs) or "无"
-            hv_f_str = "、".join(f"{f.feeder_id}({f.derived_load_kw:.0f}/{f.rated_capacity_kw:.0f}kW={f.load_rate*100:.1f}%)" for f in hv_feeders) or "无"
+            ov_f_str = "、".join(f"{f.feeder_id}（{f.derived_load_kw:.0f}/{f.rated_capacity_kw:.0f} kW，负载率 {f.load_rate*100:.1f}%）" for f in ov_feeders) or "无"
+            ov_t_str = "、".join(f"{t.transformer_id}（{t.current_load_kw:.0f}/{t.rated_capacity_kw:.0f} kW，负载率 {t.load_rate*100:.1f}%，{t.relief_note}）" for t in ov_trs) or "无"
+            hv_f_str = "、".join(f"{f.feeder_id}（{f.derived_load_kw:.0f}/{f.rated_capacity_kw:.0f} kW，负载率 {f.load_rate*100:.1f}%）" for f in hv_feeders) or "无"
             best_str = (
-                f"针对过载馈线 Feeder_X，推荐先断开分段开关 {best.required_open_switches} 隔离 {best.transfer_segments}，"
-                f"再合上联络开关 {best.tie_switch_id} 将 {best.transfer_load_kw:.0f} kW 转供至 {best.backup_feeder_id}；"
-                f"What-if 校核后 Feeder_X 降至 {post.feeders['Feeder_X'].derived_load_kw:.0f} kW ({post.feeders['Feeder_X'].load_rate*100:.1f}%, {post.feeders['Feeder_X'].load_status})，"
-                f"Feeder_Y 升至 {post.feeders['Feeder_Y'].derived_load_kw:.0f} kW ({post.feeders['Feeder_Y'].load_rate*100:.1f}%, {post.feeders['Feeder_Y'].load_status})，停电 0 户、合环 0 处。"
+                f"为了给超负荷的 Feeder_X 减压，建议先断开开关 {'、'.join(best.required_open_switches)} 分离 {'、'.join(best.transfer_segments)}，"
+                f"再合上备用联络开关 {best.tie_switch_id}，把 {best.transfer_load_kw:.0f} kW 用电分流到 {best.backup_feeder_id}；"
+                f"模拟验证后，Feeder_X 负荷降至 {post.feeders['Feeder_X'].derived_load_kw:.0f} kW（{post.feeders['Feeder_X'].load_rate*100:.1f}%，{_zh_load_status(post.feeders['Feeder_X'].load_status)}），"
+                f"Feeder_Y 负荷升至 {post.feeders['Feeder_Y'].derived_load_kw:.0f} kW（{post.feeders['Feeder_Y'].load_rate*100:.1f}%，{_zh_load_status(post.feeders['Feeder_Y'].load_status)}），全程 0 户停电、无违规并网。"
                 if best and post
-                else "无可行 10kV 减载转供方案。"
+                else "当前没有满足安全条件的线路分流方案。"
             )
-            answer = f"当前过载馈线：{ov_f_str}；重载馈线：{hv_f_str}；过载配变：{ov_t_str}。{best_str}"
+            answer = f"当前超负荷线路：{ov_f_str}；负荷较重线路：{hv_f_str}；超负荷变压器：{ov_t_str}。{best_str}"
             highlight = GraphHighlightOut(
                 view_hint="abox",
                 overloaded_nodes=[t.transformer_id for t in ov_trs],
@@ -1006,7 +1014,7 @@ class GridApiService:
             )
             trace = [s for s in state.proof_trace if s.rule_id in {"R1", "R7"}] + steps
             reasons_txt = "；".join(f"（{i}）{r}" for i, r in enumerate(cand.rejection_reasons, start=1))
-            answer = f"判定结果：{'可行' if cand.feasible else '不可行 (Infeasible)'}，共命中 {len(cand.rejection_reasons)} 项拒因：{reasons_txt}。"
+            answer = f"判定结果：{'可以操作' if cand.feasible else '不可行，不能直接合闸'}，共有 {len(cand.rejection_reasons)} 项安全限制：{reasons_txt}。"
             highlight = GraphHighlightOut(
                 view_hint="abox",
                 locked_nodes=sorted(state.maintenance_locked_equipment.keys()),
@@ -1030,20 +1038,20 @@ class GridApiService:
             pre = res.recommended_pre_transfer
             fy = res.post_transfer_feeders.get("Feeder_Y")
             pre_txt = (
-                f"推荐检修隔离时同步合上 {pre.tie_switch_id} 将 {pre.transfer_segments} ({res.reduced_outage_households} 户) 预转至 "
-                f"{pre.backup_feeder_id}（负载率升至 {fy.load_rate*100:.1f}%），总停电户数由 "
-                f"{res.without_pre_transfer_outage.total_affected_households} 户降至 "
+                f"建议停电检修时同步合上备用开关 {pre.tie_switch_id}，把 {'、'.join(pre.transfer_segments)} 的 {res.reduced_outage_households} 户提前改由 "
+                f"{pre.backup_feeder_id} 供电（{pre.backup_feeder_id} 负载率升至 {fy.load_rate*100:.1f}%），这样停电户数就能从 "
+                f"{res.without_pre_transfer_outage.total_affected_households} 户降到 "
                 f"{res.with_pre_transfer_outage.total_affected_households} 户。"
                 if pre and res.with_pre_transfer_outage and fy
-                else "无可行预转供方案。"
+                else "当前没有可行的提前改道供电方案。"
             )
             alerts = res.with_pre_transfer_outage.critical_alerts if res.with_pre_transfer_outage else res.without_pre_transfer_outage.critical_alerts
             answer = (
-                f"工单 {res.order_id} 状态为 {res.order_status}（计划态），当前实时运行态下 {res.target_equipment_id} "
-                f"{'已闭锁' if res.is_currently_locked else '未闭锁 (isMaintenanceLocked=false)'}。"
-                f"进入检修窗口需拉开边界开关 {res.isolation_switches} 隔离 {res.target_equipment_id}："
-                f"不预转供将停电 {res.without_pre_transfer_outage.total_affected_households} 户；{pre_txt}"
-                f"保电告警：{'；'.join(alerts) or '无'}。"
+                f"检修工单 {res.order_id} 目前处于“{_zh_order_status(res.order_status)}”状态，设备 {res.target_equipment_id} "
+                f"{'当前已被锁定' if res.is_currently_locked else '当前尚未锁定（不影响正常用电）'}。"
+                f"真正开始检修时，需要先断开开关 {'、'.join(res.isolation_switches)} 隔离检修路段："
+                f"如果不提前改道，会有 {res.without_pre_transfer_outage.total_affected_households} 户停电；{pre_txt}"
+                f"重点保电提醒：{'；'.join(alerts) or '无'}。"
             )
             overrides = {sw: False for sw in res.isolation_switches}
             if pre:
@@ -1116,12 +1124,14 @@ class GridApiService:
         )
         trace = loc.proof_trace + sim.proof_trace
         answer = (
-            f"反向溯源：无保护遥信时最小故障嫌疑集合为 {loc.suspect_equipment}（{loc.explanation}）；"
-            f"若叠加保护动作 Prot_S1 则精准收敛至 {loc_prot.refined_root_cause}。"
-            f"模拟断 S1 + 合 L1 全量转供后：停电户数降至 {sim.outage.total_affected_households} 户（合环告警 {len(sim.loop_warnings)}，闭锁违规 {len(sim.lock_violations)}），"
-            f"OWL-RL 传递闭包证实供电方向已反转（Line_X2 现处于 Line_X3/L1 下游={reversed_ok}）；"
-            f"各馈线最新动态负荷：Feeder_X={sim.feeders['Feeder_X'].derived_load_kw:.0f} kW ({sim.feeders['Feeder_X'].load_rate*100:.1f}%, {sim.feeders['Feeder_X'].load_status})、"
-            f"Feeder_Y={sim.feeders['Feeder_Y'].derived_load_kw:.0f} kW ({sim.feeders['Feeder_Y'].load_rate*100:.1f}%, {sim.feeders['Feeder_Y'].load_status}，触发 ≥80% 重载预警但 ≤90% 安全假设线)。"
+            f"第一步·查找故障位置：配变 B 和 C 同时停电、配变 A 正常，说明问题出在配变 A 之后的公共上游段。"
+            f"没有保护跳闸报警时，最可能出问题的是 {' 或 '.join(loc.suspect_equipment)}（{loc.explanation}）；"
+            f"如果同时收到保护装置 Prot_S1 的跳闸信号，就可以精准锁定是 {'、'.join(loc_prot.refined_root_cause)} 断开。"
+            f"第二步·改道供电验证：模拟断开 S1 并合上备用开关 L1 后，原本停电的用户全部恢复供电（停电降至 {sim.outage.total_affected_households} 户），"
+            f"且无违规并网（{len(sim.loop_warnings)} 处）或检修锁定冲突（{len(sim.lock_violations)} 处）。"
+            f"此时供电方向已经调头：原本由左侧供电的 Line_X2，现在改由右侧备用线路经 L1 → Line_X3 反向送电过来（{'已确认反转' if reversed_ok else '未反转'}）。"
+            f"各线路最新负荷：Feeder_X 降至 {sim.feeders['Feeder_X'].derived_load_kw:.0f} kW（负载率 {sim.feeders['Feeder_X'].load_rate*100:.1f}%，{_zh_load_status(sim.feeders['Feeder_X'].load_status)}），"
+            f"Feeder_Y 升至 {sim.feeders['Feeder_Y'].derived_load_kw:.0f} kW（负载率 {sim.feeders['Feeder_Y'].load_rate*100:.1f}%，{_zh_load_status(sim.feeders['Feeder_Y'].load_status)}，达到 80% 预警线但未超 90% 安全上限，需加强关注）。"
         )
         highlight = GraphHighlightOut(
             view_hint="abox",

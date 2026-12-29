@@ -106,8 +106,14 @@ export function TopHeader({
               <span className="text-slate-300">·</span>
               <span>
                 {health.llm_configured
-                  ? `LLM (${health.llm_model ?? '已配置'})`
-                  : '本地解析'}
+                  ? `大模型: ${health.llm_model ?? '已配置'}${
+                      health.llm_thinking_enabled === false
+                        ? '（思考已关）'
+                        : health.llm_thinking_enabled === true
+                          ? '（思考已开）'
+                          : ''
+                    }`
+                  : '本地解析（未用大模型）'}
               </span>
             </div>
           ) : (

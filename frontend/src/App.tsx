@@ -375,6 +375,8 @@ export default function App() {
           answer: res.answer,
           translatorMode: res.translator_mode,
           translatorNote: res.translator_note,
+          llmModel: res.llm_model,
+          llmThinkingEnabled: res.llm_thinking_enabled,
           parsedQuery: res.parsed_query,
           structuredResult: res.structured_result,
           proofTrace: res.proof_trace,
